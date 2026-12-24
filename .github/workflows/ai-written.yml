@@ -2,7 +2,7 @@ name: ai-written
 
 on:
   push:
-    branches: [dev/ai-written]
+    branches: [dev/ai-written, dev/ai-written-milestone-b]
     tags: ["ai-v*"]
 
 permissions:
@@ -75,4 +75,4 @@ jobs:
         run: >
           gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --verify-tag --prerelease
           --title "$TAG (AI-written reference)"
-          --notes "AI-written reference build from the dev/ai-written branch. Not the real kurir, which lives on master."
+          --notes "AI-written reference build. Not the real kurir, which lives on master."

@@ -17,13 +17,14 @@ anyhow = "1"
 apalis = { version = "1.5", default-features = false, features = ["limit", "tracing"] }
 apalis-core = { version = "1.5", default-features = false }
 apalis-redis = "1.5"
-bao-tree = { version = "0.17", default-features = false }
+# bao-tree and iroh-blobs are the versions iroh-docs 0.101 needs, not the latest.
+bao-tree = { version = "0.16", default-features = false }
 ed25519-dalek = { version = "3", default-features = false }
 futures = "0.3"
 hex = "0.4"
 # Without the default `portmapper`, which would probe the router over UPnP.
 iroh = { version = "1.7", default-features = false, features = ["tls-ring-ml-kem"] }
-iroh-blobs = "0.105"
+iroh-blobs = "0.103"
 kurir-ai2-core = { path = "core" }
 kurir-ai2-proto = { path = "proto" }
 kurir-ai2-producer = { path = "producer" }
