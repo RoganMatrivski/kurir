@@ -14,3 +14,4 @@ apalis.workspace = true
 apalis-redis.workspace = true
 kurir-ai-proto.workspace = true
 serde.workspace = true
+toml.workspace = true

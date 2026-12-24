@@ -1,0 +1,10 @@
+# Copy to kurir-ai.toml, or point KURIR_AI_CONFIG at your copy.
+
+redis_url = "redis://127.0.0.1:6379"
+
+# Goes in front of every Redis key.
+prefix = "kurir-ai"
+
+# Architecture and OS are detected. List the rest here.
+# Allowed in a tag: ASCII letters, digits and : . _ -
+tags = ["gpu:cuda", "tool:ffmpeg"]
