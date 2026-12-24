@@ -41,8 +41,11 @@ kurir-ai2-runner = { git = "https://github.com/RoganMatrivski/kurir", tag = "ai-
 
 ## With the manager
 
-Nodes started with `KURIR_AI2_MANAGER=<url>` need only that and their key. To run
-the manager on your machine, copy `manager/.dev.vars.example` to
+Nodes started with `KURIR_AI2_MANAGER=<url>` need only that and their key. They
+save each answer next to the key, and start from that copy when the manager is
+down. A node the manager refuses loses its copy and doesn't start.
+
+To run the manager on your machine, copy `manager/.dev.vars.example` to
 `manager/.dev.vars`, fill it in, then `npm install` and `npm run dev` in
 `manager/`. It needs `worker-build` 0.8 (`cargo install worker-build@0.8.7`).
 

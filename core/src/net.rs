@@ -48,20 +48,24 @@ pub async fn load_key(path: &Path) -> anyhow::Result<SecretKey> {
         }
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
             let key = SecretKey::generate();
-            let mut options = File::options();
-            options.write(true).create_new(true);
-            #[cfg(unix)]
-            options.mode(0o600);
-            let mut file = options
-                .open(path)
+            create_private(path, &key.to_bytes())
                 .await
                 .with_context(|| format!("can't create key {}", path.display()))?;
-            file.write_all(&key.to_bytes()).await?;
-            file.sync_all().await?;
             Ok(key)
         }
         Err(e) => Err(e).with_context(|| format!("can't read key {}", path.display())),
     }
+}
+
+/// Makes a new file that other users of this machine can't read.
+pub(crate) async fn create_private(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
+    let mut options = File::options();
+    options.write(true).create_new(true);
+    #[cfg(unix)]
+    options.mode(0o600);
+    let mut file = options.open(path).await?;
+    file.write_all(bytes).await?;
+    file.sync_all().await
 }
 
 /// Opens this node's iroh endpoint. With `public_relays`, nodes on different

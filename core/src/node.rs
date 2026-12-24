@@ -18,7 +18,8 @@ pub struct Node {
 impl Node {
     /// Starts from the environment:
     ///
-    /// - `KURIR_AI2_MANAGER`: manager URL to get the config from
+    /// - `KURIR_AI2_MANAGER`: manager URL to get the config from. A copy is kept
+    ///   next to the key, for when the manager is down.
     /// - `KURIR_AI2_CONFIG`: without a manager, the config file, `kurir-ai2.toml` by default
     /// - `KURIR_AI2_KEY`: this node's secret key, `kurir-ai2.key` by default,
     ///   made on the first start
@@ -53,7 +54,11 @@ pub fn key_path() -> PathBuf {
 /// This node's config, from wherever the environment says.
 pub async fn config() -> anyhow::Result<NodeConfig> {
     match std::env::var("KURIR_AI2_MANAGER") {
-        Ok(url) => config_from_manager(&url, &load_key(&key_path()).await?).await,
+        Ok(url) => {
+            let path = key_path();
+            let saved = path.with_extension("config.json");
+            config_from_manager(&url, &load_key(&path).await?, &saved).await
+        }
         Err(_) => load_config(&env_path("KURIR_AI2_CONFIG", "kurir-ai2.toml")),
     }
 }
