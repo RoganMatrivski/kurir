@@ -1,5 +1,8 @@
 # Copy to kurir-ai.toml, or point KURIR_AI_CONFIG at your copy.
 
+# Shown in logs and status.
+name = "my-pc"
+
 redis_url = "redis://127.0.0.1:6379"
 
 # Goes in front of every Redis key.
@@ -8,6 +11,22 @@ prefix = "kurir-ai"
 # Architecture and OS are detected. List the rest here.
 # Allowed in a tag: ASCII letters, digits and : . _ -
 tags = ["gpu:cuda", "tool:ffmpeg"]
+
+# Address and port for file transfers. Give producers a fixed port, or tickets
+# still queued from before a restart point to the wrong one.
+listen = "0.0.0.0:4433"
+
+# true: reach nodes on other networks through n0's public servers.
+public_relays = false
+
+# Nodes that may fetch from and release to this one. `kurir-ai id` prints a node's id.
+peers = []
+
+# Producers: files dropped in <folder>/in become runs.
+folder = "./kurir-files"
+
+# Workers: where results go. Every worker needs to see the same files here.
+storage = "./kurir-results"
 
 # Job kind -> steps. A step without needs runs on any worker.
 [slips]

@@ -3,10 +3,12 @@
 
 mod config;
 mod net;
+mod node;
 mod status;
 mod store;
 mod workers;
 
 pub use config::{detect_tags, load_config};
 pub use net::{FileTicket, RELEASE_ALPN, bind, fetch, load_key, release};
+pub use node::{Node, config, key_path};
 pub use store::{MAX_TRIES, Store};

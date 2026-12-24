@@ -1832,6 +1832,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "kurir-ai-echo"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "kurir-ai-core",
+ "kurir-ai-producer",
+ "kurir-ai-runner",
+ "tokio",
+ "tracing-subscriber",
+]
+
+[[package]]
 name = "kurir-ai-producer"
 version = "0.1.0"
 dependencies = [

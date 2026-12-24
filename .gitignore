@@ -17,3 +17,4 @@ target/
 
 # Local config, may hold credentials
 /kurir-ai.toml
+*.key
