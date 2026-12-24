@@ -1,4 +1,4 @@
-//! The worker loop: take a ticket, run its current step.
+//! The worker loop: take a ticket, run its current step, pass the ticket on.
 
 use std::{collections::HashMap, fmt::Display, future::Future, panic::AssertUnwindSafe, sync::Arc};
 
@@ -73,12 +73,12 @@ where
         let Self { store, name, steps } = self;
         let steps = Arc::new(steps);
         let start = move |_restarts| {
-            let steps = steps.clone();
+            let (steps, handler_store) = (steps.clone(), store.clone());
             // A new name every start: apalis refuses one it still thinks is alive.
             WorkerBuilder::new(format!("{name}-{}", Uuid::now_v7()).as_str())
                 .backend(store.lane::<P>(&Needs::default()))
                 .concurrency(1)
-                .build(move |job: Job<P>| handle(steps.clone(), job))
+                .build(move |job: Job<P>| handle(handler_store.clone(), steps.clone(), job))
         };
         Monitor::new()
             .should_restart(|_, _| true)
@@ -89,18 +89,30 @@ where
     }
 }
 
-async fn handle<P>(steps: Arc<HashMap<String, StepFn<P>>>, job: Job<P>) -> Result<(), BoxDynError> {
+async fn handle<P>(
+    store: Store,
+    steps: Arc<HashMap<String, StepFn<P>>>,
+    job: Job<P>,
+) -> Result<(), BoxDynError>
+where
+    P: Serialize + DeserializeOwned + Clone + Send + Sync + Unpin + 'static,
+{
     let step = job.current().ok_or_else(|| abort("empty slip"))?;
     let run = steps
         .get(&step.name)
         .ok_or_else(|| abort(format!("no code for step {:?}", step.name)))?;
     // A panic is a bug in the step, so trying again won't help.
-    let result = AssertUnwindSafe(async { run(job.payload).await })
+    let result = AssertUnwindSafe(async { run(job.payload.clone()).await })
         .catch_unwind()
         .await
         .unwrap_or_else(|_| Err(StepError::fatal("the step panicked")));
     match result {
-        Ok(_) => Ok(()),
+        Ok(payload) => {
+            if let Some(next) = job.next(payload) {
+                store.enqueue(next).await?;
+            }
+            Ok(())
+        }
         Err(StepError::Fatal(e)) => Err(abort(format!("{e:#}"))),
         Err(StepError::Retry(e)) => Err(format!("{e:#}").into()),
     }

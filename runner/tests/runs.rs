@@ -47,3 +47,25 @@ async fn one_step_runs() {
     store.enqueue(job).await.unwrap();
     assert_eq!(recv(&mut rx).await, "HELLO");
 }
+
+#[tokio::test]
+async fn slip_runs_in_order() {
+    let store = store().await;
+    let (tx, mut rx) = mpsc::unbounded_channel();
+    let runner = Runner::new(store.clone(), "w")
+        .step("upper", |p: String| async move { Ok(p.to_uppercase()) })
+        .step("reverse", move |p: String| {
+            let tx = tx.clone();
+            async move {
+                let out: String = p.chars().rev().collect();
+                tx.send(out.clone())?;
+                Ok(out)
+            }
+        });
+    tokio::spawn(runner.run(std::future::pending()));
+
+    let slip = vec![step("upper"), step("reverse")];
+    let job = Job::new(Uuid::now_v7(), slip, "hello".to_owned());
+    store.enqueue(job).await.unwrap();
+    assert_eq!(recv(&mut rx).await, "OLLEH");
+}
