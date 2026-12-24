@@ -1,0 +1,22 @@
+[package]
+name = "kurir-ai-manager"
+description = "AI-written reference for kurir: config server and dashboard on Cloudflare Workers"
+version = "0.1.0"
+edition = "2024"
+license = "MIT OR Apache-2.0"
+repository = "https://github.com/RoganMatrivski/kurir"
+publish = false
+
+[workspace]
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+axum = { version = "0.8", default-features = false, features = ["json"] }
+kurir-ai-proto = { path = "../proto" }
+serde_json = "1"
+tokio = { version = "1", default-features = false, features = ["io-util"] }
+tower-service = "0.3"
+uuid = "1"
+worker = { version = "0.8", features = ["http", "axum"] }

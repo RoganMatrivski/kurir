@@ -18,3 +18,9 @@ target/
 # Local config, may hold credentials
 /kurir-ai.toml
 *.key
+/manager/.dev.vars
+
+# Manager build output
+/manager/build/
+/manager/node_modules/
+/manager/.wrangler/

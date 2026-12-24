@@ -1,0 +1,7 @@
+name = "kurir-ai-manager"
+main = "build/index.js"
+compatibility_date = "2026-12-01"
+send_metrics = false
+
+[build]
+command = "worker-build --release"

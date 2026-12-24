@@ -40,9 +40,31 @@ jobs:
       - uses: Swatinem/rust-cache@v2
       - run: cargo test --workspace --locked
 
+  manager:
+    runs-on: ubuntu-24.04
+    defaults:
+      run:
+        working-directory: manager
+    env:
+      WRANGLER_SEND_METRICS: "false"
+    steps:
+      - uses: actions/checkout@v7
+      - run: rustup toolchain install stable --profile minimal -c clippy,rustfmt -t wasm32-unknown-unknown && rustup default stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: manager
+      - run: cargo fmt --check
+      - run: cargo clippy --all-targets --locked -- -D warnings
+      - run: cargo test --lib --locked
+      # Keep in step with the `worker` version in manager/Cargo.toml.
+      - run: cargo install worker-build@0.8.7 --locked
+      - run: npm ci
+      # Builds the Worker. Never uploads it.
+      - run: npx wrangler deploy --dry-run
+
   release:
     if: startsWith(github.ref, 'refs/tags/ai-v')
-    needs: [lint, test]
+    needs: [lint, test, manager]
     runs-on: ubuntu-24.04
     permissions:
       contents: write
