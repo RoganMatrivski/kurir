@@ -33,7 +33,7 @@ jobs:
         ports: ["56379:6379"]
         options: --health-cmd "redis-cli ping" --health-interval 2s --health-retries 15
     env:
-      KURIR_AI_TEST_REDIS: redis://127.0.0.1:56379
+      KURIR_AI2_TEST_REDIS: redis://127.0.0.1:56379
     steps:
       - uses: actions/checkout@v7
       - run: rustup toolchain install stable --profile minimal && rustup default stable

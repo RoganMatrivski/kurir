@@ -19,7 +19,7 @@ pub const MAX_AGE: u64 = 60;
 /// What a node signs to ask for its config. The host is in there so one
 /// manager can't pass a request on to another.
 pub fn signing_string(host: &str, time: u64) -> String {
-    format!("kurir-ai config v1\n{host}\n{time}")
+    format!("kurir-ai2 config v1\n{host}\n{time}")
 }
 
 /// Everything the manager knows. Kept as one secret.

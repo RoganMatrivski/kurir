@@ -2,7 +2,7 @@ use std::path::PathBuf;
 
 use anyhow::Context;
 use iroh::{Endpoint, EndpointId};
-use kurir_ai_proto::{NodeConfig, Tags};
+use kurir_ai2_proto::{NodeConfig, Tags};
 
 use crate::{Store, bind, detect_tags, load_config, load_key, manager::config_from_manager};
 
@@ -18,9 +18,9 @@ pub struct Node {
 impl Node {
     /// Starts from the environment:
     ///
-    /// - `KURIR_AI_MANAGER`: manager URL to get the config from
-    /// - `KURIR_AI_CONFIG`: without a manager, the config file, `kurir-ai.toml` by default
-    /// - `KURIR_AI_KEY`: this node's secret key, `kurir-ai.key` by default,
+    /// - `KURIR_AI2_MANAGER`: manager URL to get the config from
+    /// - `KURIR_AI2_CONFIG`: without a manager, the config file, `kurir-ai2.toml` by default
+    /// - `KURIR_AI2_KEY`: this node's secret key, `kurir-ai2.key` by default,
     ///   made on the first start
     pub async fn start() -> anyhow::Result<Self> {
         let key = load_key(&key_path()).await?;
@@ -47,14 +47,14 @@ impl Node {
 }
 
 pub fn key_path() -> PathBuf {
-    env_path("KURIR_AI_KEY", "kurir-ai.key")
+    env_path("KURIR_AI2_KEY", "kurir-ai2.key")
 }
 
 /// This node's config, from wherever the environment says.
 pub async fn config() -> anyhow::Result<NodeConfig> {
-    match std::env::var("KURIR_AI_MANAGER") {
+    match std::env::var("KURIR_AI2_MANAGER") {
         Ok(url) => config_from_manager(&url, &load_key(&key_path()).await?).await,
-        Err(_) => load_config(&env_path("KURIR_AI_CONFIG", "kurir-ai.toml")),
+        Err(_) => load_config(&env_path("KURIR_AI2_CONFIG", "kurir-ai2.toml")),
     }
 }
 

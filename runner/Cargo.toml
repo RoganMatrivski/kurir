@@ -1,5 +1,5 @@
 [package]
-name = "kurir-ai-runner"
+name = "kurir-ai2-runner"
 description = "AI-written reference for kurir: the worker loop"
 version.workspace = true
 edition.workspace = true
@@ -12,8 +12,8 @@ publish.workspace = true
 anyhow.workspace = true
 apalis.workspace = true
 futures.workspace = true
-kurir-ai-core.workspace = true
-kurir-ai-proto.workspace = true
+kurir-ai2-core.workspace = true
+kurir-ai2-proto.workspace = true
 serde.workspace = true
 tokio.workspace = true
 tracing.workspace = true

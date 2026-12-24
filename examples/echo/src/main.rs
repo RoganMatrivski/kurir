@@ -1,14 +1,14 @@
-//! The smallest complete kurir-ai app: fetch -> upper -> release.
+//! The smallest complete kurir-ai2 app: fetch -> upper -> release.
 //!
 //! `echo producer` and `echo worker` read the same kind of config file, see
-//! `kurir-ai.example.toml`. Results land in `<storage>/<run id>/output`.
+//! `kurir-ai2.example.toml`. Results land in `<storage>/<run id>/output`.
 
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context, bail};
-use kurir_ai_core::{FileTicket, Node, fetch, release};
-use kurir_ai_producer::Producer;
-use kurir_ai_runner::{Runner, StepError};
+use kurir_ai2_core::{FileTicket, Node, fetch, release};
+use kurir_ai2_producer::Producer;
+use kurir_ai2_runner::{Runner, StepError};
 use tokio::{fs, io::AsyncWriteExt};
 
 #[tokio::main]

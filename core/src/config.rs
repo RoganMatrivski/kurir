@@ -1,9 +1,9 @@
 use std::{env::consts, path::Path};
 
 use anyhow::Context;
-use kurir_ai_proto::{NodeConfig, Tags};
+use kurir_ai2_proto::{NodeConfig, Tags};
 
-/// Reads a TOML config file. `kurir-ai.example.toml` shows every setting.
+/// Reads a TOML config file. `kurir-ai2.example.toml` shows every setting.
 pub fn load_config(path: &Path) -> anyhow::Result<NodeConfig> {
     let text = std::fs::read_to_string(path)
         .with_context(|| format!("can't read config {}", path.display()))?;
@@ -50,7 +50,7 @@ mod tests {
     fn the_example_config_is_valid() {
         load_config(Path::new(concat!(
             env!("CARGO_MANIFEST_DIR"),
-            "/../kurir-ai.example.toml"
+            "/../kurir-ai2.example.toml"
         )))
         .unwrap();
     }

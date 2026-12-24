@@ -13,8 +13,8 @@ use std::{
 use anyhow::Context;
 use apalis::prelude::*;
 use futures::{FutureExt, future::BoxFuture};
-use kurir_ai_core::{MAX_TRIES, Store};
-use kurir_ai_proto::{Job, Needs, RunState, Tags, WorkerInfo};
+use kurir_ai2_core::{MAX_TRIES, Store};
+use kurir_ai2_proto::{Job, Needs, RunState, Tags, WorkerInfo};
 use serde::{Serialize, de::DeserializeOwned};
 use uuid::Uuid;
 

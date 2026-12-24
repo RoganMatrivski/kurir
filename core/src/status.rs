@@ -3,7 +3,7 @@ use std::{
     time::{SystemTime, UNIX_EPOCH},
 };
 
-use kurir_ai_proto::{Job, RunState, RunStatus, keys};
+use kurir_ai2_proto::{Job, RunState, RunStatus, keys};
 use redis::{AsyncCommands, Script};
 use uuid::Uuid;
 

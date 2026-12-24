@@ -1,6 +1,6 @@
 use std::fmt::Write;
 
-use kurir_ai_proto::{RunStatus, WorkerInfo};
+use kurir_ai2_proto::{RunStatus, WorkerInfo};
 use uuid::Uuid;
 
 const HEAD: &str = r#"<!doctype html>
@@ -8,7 +8,7 @@ const HEAD: &str = r#"<!doctype html>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width">
 <meta http-equiv="refresh" content="5">
-<title>kurir-ai</title>
+<title>kurir-ai2</title>
 <style>
 :root { color-scheme: light dark }
 body { font: 15px/1.5 system-ui, sans-serif; max-width: 70rem; margin: 2rem auto; padding: 0 1rem }
@@ -17,7 +17,7 @@ th, td { text-align: left; padding: .35rem .75rem .35rem 0; border-bottom: 1px s
 td:first-child { font-family: ui-monospace, monospace; font-size: 13px }
 .stuck, .fatal, .dead { font-weight: 600 }
 </style>
-<h1>kurir-ai</h1>
+<h1>kurir-ai2</h1>
 "#;
 
 /// The whole dashboard. Refreshes itself every 5 seconds.
@@ -67,7 +67,7 @@ fn escape(text: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use kurir_ai_proto::{Needs, RunState, Tags};
+    use kurir_ai2_proto::{Needs, RunState, Tags};
 
     fn run(state: RunState, needs: &[&str], error: Option<&str>) -> (Uuid, RunStatus) {
         let status = RunStatus {

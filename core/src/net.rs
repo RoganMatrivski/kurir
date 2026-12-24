@@ -21,7 +21,7 @@ use uuid::Uuid;
 
 /// The release protocol: the worker sends the run's 16-byte id, the producer
 /// answers with one byte, 1 for done.
-pub const RELEASE_ALPN: &[u8] = b"kurir-ai/release/0";
+pub const RELEASE_ALPN: &[u8] = b"kurir-ai2/release/0";
 
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(20);
 

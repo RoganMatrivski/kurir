@@ -1,10 +1,10 @@
-//! Needs KURIR_AI_TEST_REDIS. See the README.
+//! Needs KURIR_AI2_TEST_REDIS. See the README.
 
 use std::{sync::Arc, time::Duration};
 
-use kurir_ai_core::{MAX_TRIES, Store};
-use kurir_ai_proto::{Job, Needs, RunState, RunStatus, Step, Tags};
-use kurir_ai_runner::{Runner, StepError};
+use kurir_ai2_core::{MAX_TRIES, Store};
+use kurir_ai2_proto::{Job, Needs, RunState, RunStatus, Step, Tags};
+use kurir_ai2_runner::{Runner, StepError};
 use tokio::{
     sync::{Notify, mpsc},
     time::timeout,
@@ -13,7 +13,7 @@ use uuid::Uuid;
 
 /// Each test gets its own key prefix, so they can run at the same time.
 async fn store() -> Store {
-    let url = std::env::var("KURIR_AI_TEST_REDIS").expect("set KURIR_AI_TEST_REDIS (see README)");
+    let url = std::env::var("KURIR_AI2_TEST_REDIS").expect("set KURIR_AI2_TEST_REDIS (see README)");
     Store::connect(&url, format!("test-{}", Uuid::now_v7()))
         .await
         .unwrap()

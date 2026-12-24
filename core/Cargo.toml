@@ -1,5 +1,5 @@
 [package]
-name = "kurir-ai-core"
+name = "kurir-ai2-core"
 description = "AI-written reference for kurir: Redis access shared by producers and runners"
 version.workspace = true
 edition.workspace = true
@@ -18,7 +18,7 @@ futures.workspace = true
 hex.workspace = true
 iroh.workspace = true
 iroh-blobs.workspace = true
-kurir-ai-proto.workspace = true
+kurir-ai2-proto.workspace = true
 redis.workspace = true
 reqwest.workspace = true
 serde.workspace = true

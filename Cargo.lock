@@ -1826,16 +1826,16 @@ dependencies = [
 ]
 
 [[package]]
-name = "kurir-ai-cli"
+name = "kurir-ai2-cli"
 version = "0.1.0"
 dependencies = [
  "anyhow",
- "kurir-ai-core",
+ "kurir-ai2-core",
  "tokio",
 ]
 
 [[package]]
-name = "kurir-ai-core"
+name = "kurir-ai2-core"
 version = "0.1.0"
 dependencies = [
  "anyhow",
@@ -1847,7 +1847,7 @@ dependencies = [
  "hex",
  "iroh",
  "iroh-blobs",
- "kurir-ai-proto",
+ "kurir-ai2-proto",
  "redis",
  "reqwest",
  "serde",
@@ -1858,27 +1858,27 @@ dependencies = [
 ]
 
 [[package]]
-name = "kurir-ai-echo"
+name = "kurir-ai2-echo"
 version = "0.1.0"
 dependencies = [
  "anyhow",
- "kurir-ai-core",
- "kurir-ai-producer",
- "kurir-ai-runner",
+ "kurir-ai2-core",
+ "kurir-ai2-producer",
+ "kurir-ai2-runner",
  "tokio",
  "tracing-subscriber",
 ]
 
 [[package]]
-name = "kurir-ai-producer"
+name = "kurir-ai2-producer"
 version = "0.1.0"
 dependencies = [
  "anyhow",
  "iroh",
  "iroh-blobs",
- "kurir-ai-core",
- "kurir-ai-proto",
- "kurir-ai-runner",
+ "kurir-ai2-core",
+ "kurir-ai2-proto",
+ "kurir-ai2-runner",
  "tempfile",
  "tokio",
  "tracing",
@@ -1886,7 +1886,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "kurir-ai-proto"
+name = "kurir-ai2-proto"
 version = "0.1.0"
 dependencies = [
  "ed25519-dalek",
@@ -1898,14 +1898,14 @@ dependencies = [
 ]
 
 [[package]]
-name = "kurir-ai-runner"
+name = "kurir-ai2-runner"
 version = "0.1.0"
 dependencies = [
  "anyhow",
  "apalis",
  "futures",
- "kurir-ai-core",
- "kurir-ai-proto",
+ "kurir-ai2-core",
+ "kurir-ai2-proto",
  "redis",
  "serde",
  "tokio",

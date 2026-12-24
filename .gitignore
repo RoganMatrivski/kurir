@@ -16,7 +16,7 @@ target/
 # End of https://www.toptal.com/developers/gitignore/api/rust
 
 # Local config, may hold credentials
-/kurir-ai.toml
+/kurir-ai2.toml
 *.key
 /manager/.dev.vars
 

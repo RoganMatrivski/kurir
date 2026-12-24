@@ -1,8 +1,11 @@
-# kurir-ai: AI-written reference
+# kurir-ai2: AI-written reference
 
 > **This branch is an AI-written spinoff of kurir.** It exists to be read and
 > compared against. The real, hand-written kurir lives on `master`. This branch
 > is never merged there, and nothing here is published to crates.io.
+>
+> It continues from `kurir-ai` (branch `dev/ai-written`, tag `ai-v0.1.0`) under a
+> new name, because the two can't work together.
 
 It implements stage A of [docs/ROADMAP.md](docs/ROADMAP.md) (A1 to A13). The
 design is in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md). Commits follow the
@@ -15,30 +18,30 @@ without reading ahead.
 | `core/` | Everything that touches Redis, iroh or the manager |
 | `runner/` | The worker loop |
 | `producer/` | Watches a folder, serves its files, moves them when their run ends |
-| `cli/` | `kurir-ai id`, `tags` and `status` |
+| `cli/` | `kurir-ai2 id`, `tags` and `status` |
 | `manager/` | Config server and dashboard for Cloudflare Workers |
 | `examples/echo/` | The smallest complete app |
 
 ## Use it as a git dependency
 
 ```toml
-kurir-ai-runner = { git = "https://github.com/RoganMatrivski/kurir", tag = "ai-v0.1.0" }
+kurir-ai2-runner = { git = "https://github.com/RoganMatrivski/kurir", tag = "ai-v0.2.0" }
 ```
 
 ## Try it
 
-1. Copy `kurir-ai.example.toml` to `kurir-ai.toml` and set `redis_url`.
+1. Copy `kurir-ai2.example.toml` to `kurir-ai2.toml` and set `redis_url`.
 2. Give the worker its own key, and put its id under `peers`:
-   `KURIR_AI_KEY=worker.key cargo run -p kurir-ai-cli -- id`
-3. Start `cargo run -p kurir-ai-echo -- producer`.
+   `KURIR_AI2_KEY=worker.key cargo run -p kurir-ai2-cli -- id`
+3. Start `cargo run -p kurir-ai2-echo -- producer`.
 4. In another terminal, start the worker with a config that has another
-   `listen` port: `KURIR_AI_CONFIG=worker.toml KURIR_AI_KEY=worker.key cargo run -p kurir-ai-echo -- worker`
+   `listen` port: `KURIR_AI2_CONFIG=worker.toml KURIR_AI2_KEY=worker.key cargo run -p kurir-ai2-echo -- worker`
 5. Drop a text file in `kurir-files/in/`, and watch
-   `cargo run -p kurir-ai-cli -- status`.
+   `cargo run -p kurir-ai2-cli -- status`.
 
 ## With the manager
 
-Nodes started with `KURIR_AI_MANAGER=<url>` need only that and their key. To run
+Nodes started with `KURIR_AI2_MANAGER=<url>` need only that and their key. To run
 the manager on your machine, copy `manager/.dev.vars.example` to
 `manager/.dev.vars`, fill it in, then `npm install` and `npm run dev` in
 `manager/`. It needs `worker-build` 0.8 (`cargo install worker-build@0.8.7`).
@@ -46,7 +49,7 @@ the manager on your machine, copy `manager/.dev.vars.example` to
 Give the dashboard a Redis login that can only read what it shows:
 
 ```
-ACL SETUSER viewer on >PASSWORD ~kurir-ai:status:* ~kurir-ai:runs ~kurir-ai:workers +get +zrevrange +zrangebyscore
+ACL SETUSER viewer on >PASSWORD ~kurir-ai2:status:* ~kurir-ai2:runs ~kurir-ai2:workers +get +zrevrange +zrangebyscore
 ```
 
 **The dashboard has no login.** Before deploying it, put `/` behind Cloudflare
@@ -81,6 +84,6 @@ Access. Leave `/config` out of that: nodes prove themselves with their key.
 Tests need a Redis they can write to, and never pick one on their own.
 
 ```sh
-docker run -d --rm --name kurir-ai-test-redis -p 127.0.0.1:56379:6379 redis:8-alpine
-KURIR_AI_TEST_REDIS=redis://127.0.0.1:56379 cargo test --workspace
+docker run -d --rm --name kurir-ai2-test-redis -p 127.0.0.1:56379:6379 redis:8-alpine
+KURIR_AI2_TEST_REDIS=redis://127.0.0.1:56379 cargo test --workspace
 ```

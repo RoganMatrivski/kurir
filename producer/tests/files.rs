@@ -1,18 +1,18 @@
-//! Needs KURIR_AI_TEST_REDIS. See the README. iroh stays on 127.0.0.1.
+//! Needs KURIR_AI2_TEST_REDIS. See the README. iroh stays on 127.0.0.1.
 
 use std::{path::Path, sync::Arc, time::Duration};
 
 use iroh::{Endpoint, EndpointId, SecretKey};
-use kurir_ai_core::{FileTicket, Store, bind, fetch, release};
-use kurir_ai_producer::Producer;
-use kurir_ai_proto::{Step, Tags};
-use kurir_ai_runner::{Runner, StepError};
+use kurir_ai2_core::{FileTicket, Store, bind, fetch, release};
+use kurir_ai2_producer::Producer;
+use kurir_ai2_proto::{Step, Tags};
+use kurir_ai2_runner::{Runner, StepError};
 use tempfile::TempDir;
 use tokio::sync::Notify;
 use uuid::Uuid;
 
 async fn store() -> Store {
-    let url = std::env::var("KURIR_AI_TEST_REDIS").expect("set KURIR_AI_TEST_REDIS (see README)");
+    let url = std::env::var("KURIR_AI2_TEST_REDIS").expect("set KURIR_AI2_TEST_REDIS (see README)");
     Store::connect(&url, format!("test-{}", Uuid::now_v7()))
         .await
         .unwrap()

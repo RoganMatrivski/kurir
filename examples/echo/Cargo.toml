@@ -1,5 +1,5 @@
 [package]
-name = "kurir-ai-echo"
+name = "kurir-ai2-echo"
 description = "AI-written reference for kurir: smallest complete app, text files in, upper-case files out"
 version.workspace = true
 edition.workspace = true
@@ -10,8 +10,8 @@ publish.workspace = true
 
 [dependencies]
 anyhow.workspace = true
-kurir-ai-core.workspace = true
-kurir-ai-producer.workspace = true
-kurir-ai-runner.workspace = true
+kurir-ai2-core.workspace = true
+kurir-ai2-producer.workspace = true
+kurir-ai2-runner.workspace = true
 tokio.workspace = true
 tracing-subscriber.workspace = true

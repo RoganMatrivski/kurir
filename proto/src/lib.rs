@@ -1,4 +1,4 @@
-//! Shared types for kurir-ai. No I/O, so it also builds to wasm.
+//! Shared types for kurir-ai2. No I/O, so it also builds to wasm.
 
 mod config;
 mod job;

@@ -1,4 +1,4 @@
-# Copy to kurir-ai.toml, or point KURIR_AI_CONFIG at your copy.
+# Copy to kurir-ai2.toml, or point KURIR_AI2_CONFIG at your copy.
 
 # Shown in logs and status.
 name = "my-pc"
@@ -6,7 +6,7 @@ name = "my-pc"
 redis_url = "redis://127.0.0.1:6379"
 
 # Goes in front of every Redis key.
-prefix = "kurir-ai"
+prefix = "kurir-ai2"
 
 # Architecture and OS are detected. List the rest here.
 # Allowed in a tag: ASCII letters, digits and : . _ -
@@ -19,7 +19,7 @@ listen = "0.0.0.0:4433"
 # true: reach nodes on other networks through n0's public servers.
 public_relays = false
 
-# Nodes that may fetch from and release to this one. `kurir-ai id` prints a node's id.
+# Nodes that may fetch from and release to this one. `kurir-ai2 id` prints a node's id.
 peers = []
 
 # Producers: files dropped in <folder>/in become runs.

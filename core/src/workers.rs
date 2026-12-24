@@ -2,7 +2,7 @@ use std::time::Duration;
 
 use anyhow::Context;
 use apalis_core::backend::Vacuum;
-use kurir_ai_proto::{Job, Needs, WorkerInfo, keys};
+use kurir_ai2_proto::{Job, Needs, WorkerInfo, keys};
 use redis::AsyncCommands;
 use serde::{Serialize, de::DeserializeOwned};
 

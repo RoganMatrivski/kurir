@@ -1,4 +1,4 @@
-//! Everything kurir-ai producers and runners share. The only crate that knows
+//! Everything kurir-ai2 producers and runners share. The only crate that knows
 //! how things are laid out in Redis.
 
 mod config;

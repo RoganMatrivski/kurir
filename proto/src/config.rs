@@ -40,7 +40,7 @@ pub struct NodeConfig {
 }
 
 fn default_prefix() -> String {
-    "kurir-ai".to_owned()
+    "kurir-ai2".to_owned()
 }
 
 fn default_listen() -> String {

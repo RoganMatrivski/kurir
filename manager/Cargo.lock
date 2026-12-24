@@ -439,11 +439,11 @@ dependencies = [
 ]
 
 [[package]]
-name = "kurir-ai-manager"
+name = "kurir-ai2-manager"
 version = "0.1.0"
 dependencies = [
  "axum",
- "kurir-ai-proto",
+ "kurir-ai2-proto",
  "serde_json",
  "tokio",
  "tower-service",
@@ -452,7 +452,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "kurir-ai-proto"
+name = "kurir-ai2-proto"
 version = "0.1.0"
 dependencies = [
  "ed25519-dalek",

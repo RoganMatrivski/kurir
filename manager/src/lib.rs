@@ -11,7 +11,7 @@ use axum::{
     response::{Html, IntoResponse, Response},
     routing::get,
 };
-use kurir_ai_proto::{
+use kurir_ai2_proto::{
     NodeConfig, RunStatus, WorkerInfo, keys,
     manager::{ID_HEADER, ManagerConfig, SIGNATURE_HEADER, TIME_HEADER},
 };
@@ -36,8 +36,8 @@ async fn fetch(req: HttpRequest, env: Env, _ctx: Context) -> worker::Result<Resp
 
 fn load(env: &Env) -> Result<ManagerConfig, Error> {
     let json = env
-        .secret("KURIR_AI_MANAGER_CONFIG")
-        .map_err(|e| format!("KURIR_AI_MANAGER_CONFIG isn't set: {e}"))?
+        .secret("KURIR_AI2_MANAGER_CONFIG")
+        .map_err(|e| format!("KURIR_AI2_MANAGER_CONFIG isn't set: {e}"))?
         .to_string();
     Ok(serde_json::from_str(&json)?)
 }

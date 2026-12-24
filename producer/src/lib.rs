@@ -30,8 +30,8 @@ use iroh_blobs::{
         fs::{FsStore, options::Options},
     },
 };
-use kurir_ai_core::{FileTicket, RELEASE_ALPN, Store};
-use kurir_ai_proto::{Job, RunState, Step};
+use kurir_ai2_core::{FileTicket, RELEASE_ALPN, Store};
+use kurir_ai2_proto::{Job, RunState, Step};
 use tokio::fs;
 use uuid::Uuid;
 

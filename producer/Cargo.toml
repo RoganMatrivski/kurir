@@ -1,5 +1,5 @@
 [package]
-name = "kurir-ai-producer"
+name = "kurir-ai2-producer"
 description = "AI-written reference for kurir: watches a folder and serves its files to workers"
 version.workspace = true
 edition.workspace = true
@@ -12,12 +12,12 @@ publish.workspace = true
 anyhow.workspace = true
 iroh.workspace = true
 iroh-blobs.workspace = true
-kurir-ai-core.workspace = true
-kurir-ai-proto.workspace = true
+kurir-ai2-core.workspace = true
+kurir-ai2-proto.workspace = true
 tokio.workspace = true
 tracing.workspace = true
 uuid = { workspace = true, features = ["v7"] }
 
 [dev-dependencies]
-kurir-ai-runner.workspace = true
+kurir-ai2-runner.workspace = true
 tempfile.workspace = true

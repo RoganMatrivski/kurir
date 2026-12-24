@@ -3,7 +3,7 @@ use std::time::Duration;
 use anyhow::Context;
 use apalis::prelude::{TaskBuilder, TaskSink};
 use apalis_redis::{Config, ConnectionManager, RedisStorage};
-use kurir_ai_proto::{Job, Needs, RunState};
+use kurir_ai2_proto::{Job, Needs, RunState};
 use serde::{Serialize, de::DeserializeOwned};
 
 /// How many times a step is tried before its run counts as dead.

@@ -2,7 +2,7 @@ use std::time::Duration;
 
 use anyhow::{Context, bail};
 use iroh::SecretKey;
-use kurir_ai_proto::{
+use kurir_ai2_proto::{
     NodeConfig,
     manager::{ID_HEADER, SIGNATURE_HEADER, TIME_HEADER, signing_string},
 };

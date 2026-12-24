@@ -1,5 +1,5 @@
 [package]
-name = "kurir-ai-proto"
+name = "kurir-ai2-proto"
 description = "AI-written reference for kurir: job, tag and status types (no I/O)"
 version.workspace = true
 edition.workspace = true

@@ -1,16 +1,16 @@
 use anyhow::bail;
-use kurir_ai_core::{Store, config, detect_tags, key_path, load_key};
+use kurir_ai2_core::{Store, config, detect_tags, key_path, load_key};
 
 const HELP: &str = "\
-usage: kurir-ai <command>
+usage: kurir-ai2 <command>
 
   id        this node's id, to list under `peers` on other nodes
   tags      what this machine can do
   status    live workers, and the last 20 runs with the step each one is on
 
-The config file is kurir-ai.toml, or the one KURIR_AI_CONFIG points to.
-With KURIR_AI_MANAGER set to a URL, the config comes from there instead.
-The key file is kurir-ai.key, or the one KURIR_AI_KEY points to.";
+The config file is kurir-ai2.toml, or the one KURIR_AI2_CONFIG points to.
+With KURIR_AI2_MANAGER set to a URL, the config comes from there instead.
+The key file is kurir-ai2.key, or the one KURIR_AI2_KEY points to.";
 
 #[tokio::main]
 async fn main() -> anyhow::Result<()> {

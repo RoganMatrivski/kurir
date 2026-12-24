@@ -1,5 +1,5 @@
 [package]
-name = "kurir-ai-cli"
+name = "kurir-ai2-cli"
 description = "AI-written reference for kurir: command line tool"
 version.workspace = true
 edition.workspace = true
@@ -9,10 +9,10 @@ repository.workspace = true
 publish.workspace = true
 
 [[bin]]
-name = "kurir-ai"
+name = "kurir-ai2"
 path = "src/main.rs"
 
 [dependencies]
 anyhow.workspace = true
-kurir-ai-core.workspace = true
+kurir-ai2-core.workspace = true
 tokio.workspace = true
