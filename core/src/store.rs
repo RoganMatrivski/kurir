@@ -14,7 +14,8 @@ pub const MAX_TRIES: u32 = 5;
 pub struct Store {
     conn: ConnectionManager,
     prefix: String,
-    heartbeat: Duration,
+    poll: Duration,
+    dead_after: Duration,
 }
 
 impl Store {
@@ -25,14 +26,16 @@ impl Store {
         Ok(Self {
             conn,
             prefix: prefix.into(),
-            heartbeat: Duration::from_secs(10),
+            poll: Duration::from_secs(1),
+            dead_after: Duration::from_secs(30),
         })
     }
 
-    /// How often workers say they're alive. One that misses three in a row
-    /// loses its jobs to the others.
-    pub fn with_heartbeat(mut self, heartbeat: Duration) -> Self {
-        self.heartbeat = heartbeat;
+    /// `poll` is how often an idle lane looks for work. `dead_after` is how long
+    /// a silent worker keeps its jobs before the others take them.
+    pub fn with_timing(mut self, poll: Duration, dead_after: Duration) -> Self {
+        self.poll = poll;
+        self.dead_after = dead_after;
         self
     }
 
@@ -46,8 +49,10 @@ impl Store {
             .queue(format!("{}:{}", self.prefix, needs.lane()))
             // Never hold more jobs than are being worked on, so other workers can take them.
             .batch_size(1)
-            .heartbeat_interval(self.heartbeat)
-            .missed_heartbeats(3);
+            // An idle apalis-redis worker only looks for work on its heartbeat, so
+            // this is also the longest a job waits for one.
+            .heartbeat_interval(self.poll)
+            .missed_heartbeats(self.dead_after.div_duration_f64(self.poll).ceil() as usize);
         RedisStorage::new(self.conn.clone()).with_config(config)
     }
 

@@ -8,3 +8,11 @@ prefix = "kurir-ai"
 # Architecture and OS are detected. List the rest here.
 # Allowed in a tag: ASCII letters, digits and : . _ -
 tags = ["gpu:cuda", "tool:ffmpeg"]
+
+# Job kind -> steps. A step without needs runs on any worker.
+[slips]
+echo = [
+    { name = "fetch" },
+    { name = "upper", needs = ["gpu:cuda"] },
+    { name = "release" },
+]

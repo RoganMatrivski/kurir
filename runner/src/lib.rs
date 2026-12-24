@@ -1,12 +1,18 @@
 //! The worker loop: take a ticket, run its current step, pass the ticket on.
 
-use std::{collections::HashMap, fmt::Display, future::Future, panic::AssertUnwindSafe, sync::Arc};
+use std::{
+    collections::{BTreeSet, HashMap},
+    fmt::Display,
+    future::Future,
+    panic::AssertUnwindSafe,
+    sync::Arc,
+};
 
 use anyhow::Context;
 use apalis::prelude::*;
 use futures::{FutureExt, future::BoxFuture};
 use kurir_ai_core::Store;
-use kurir_ai_proto::{Job, Needs};
+use kurir_ai_proto::{Job, Needs, Tags};
 use serde::{Serialize, de::DeserializeOwned};
 use uuid::Uuid;
 
@@ -38,6 +44,7 @@ type StepFn<P> = Arc<dyn Fn(P) -> BoxFuture<'static, Result<P, StepError>> + Sen
 pub struct Runner<P> {
     store: Store,
     name: String,
+    lanes: BTreeSet<Needs>,
     steps: HashMap<String, StepFn<P>>,
 }
 
@@ -45,12 +52,25 @@ impl<P> Runner<P>
 where
     P: Serialize + DeserializeOwned + Clone + Send + Sync + Unpin + 'static,
 {
-    pub fn new(store: Store, name: impl Display) -> Self {
+    /// Serves the `any` lane, plus every lane in `needs` that `tags` covers.
+    /// `needs` usually comes from `NodeConfig::needs`.
+    pub fn new<'a>(
+        store: Store,
+        name: impl Display,
+        tags: &Tags,
+        needs: impl IntoIterator<Item = &'a Needs>,
+    ) -> Self {
+        let covered = needs.into_iter().filter(|n| n.satisfied_by(tags)).cloned();
         Self {
             store,
             name: name.to_string(),
+            lanes: covered.chain([Needs::default()]).collect(),
             steps: HashMap::new(),
         }
+    }
+
+    pub fn lanes(&self) -> impl Iterator<Item = &Needs> {
+        self.lanes.iter()
     }
 
     /// Heavy CPU work belongs in `spawn_blocking`, or it stalls the heartbeat
@@ -65,24 +85,26 @@ where
         self
     }
 
-    /// Works until `shutdown` resolves, then finishes the job in hand.
+    /// Works until `shutdown` resolves, then finishes the jobs in hand.
+    /// Runs one job per lane at a time, so a slow lane never blocks another.
     pub async fn run(
         self,
         shutdown: impl Future<Output = ()> + Send + 'static,
     ) -> anyhow::Result<()> {
-        let Self { store, name, steps } = self;
-        let steps = Arc::new(steps);
-        let start = move |_restarts| {
-            let (steps, handler_store) = (steps.clone(), store.clone());
-            // A new name every start: apalis refuses one it still thinks is alive.
-            WorkerBuilder::new(format!("{name}-{}", Uuid::now_v7()).as_str())
-                .backend(store.lane::<P>(&Needs::default()))
-                .concurrency(1)
-                .build(move |job: Job<P>| handle(handler_store.clone(), steps.clone(), job))
-        };
-        Monitor::new()
-            .should_restart(|_, _| true)
-            .register(start)
+        let steps = Arc::new(self.steps);
+        let mut monitor = Monitor::new().should_restart(|_, _| true);
+        for needs in self.lanes {
+            let (store, name, steps) = (self.store.clone(), self.name.clone(), steps.clone());
+            monitor = monitor.register(move |_restarts| {
+                let (steps, handler_store) = (steps.clone(), store.clone());
+                // A new name every start: apalis refuses one it still thinks is alive.
+                WorkerBuilder::new(format!("{name}-{}", Uuid::now_v7()).as_str())
+                    .backend(store.lane::<P>(&needs))
+                    .concurrency(1)
+                    .build(move |job: Job<P>| handle(handler_store.clone(), steps.clone(), job))
+            });
+        }
+        monitor
             .run_with_signal(shutdown.map(Ok))
             .await
             .context("worker stopped")
