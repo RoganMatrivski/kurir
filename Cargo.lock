@@ -1985,7 +1985,7 @@ dependencies = [
 
 [[package]]
 name = "kurir-ai2-cli"
-version = "0.2.0"
+version = "0.2.0-alpha.1"
 dependencies = [
  "anyhow",
  "kurir-ai2-core",
@@ -1994,7 +1994,7 @@ dependencies = [
 
 [[package]]
 name = "kurir-ai2-core"
-version = "0.2.0"
+version = "0.2.0-alpha.1"
 dependencies = [
  "anyhow",
  "apalis",
@@ -2021,7 +2021,7 @@ dependencies = [
 
 [[package]]
 name = "kurir-ai2-echo"
-version = "0.2.0"
+version = "0.2.0-alpha.1"
 dependencies = [
  "anyhow",
  "kurir-ai2-core",
@@ -2033,7 +2033,7 @@ dependencies = [
 
 [[package]]
 name = "kurir-ai2-producer"
-version = "0.2.0"
+version = "0.2.0-alpha.1"
 dependencies = [
  "anyhow",
  "iroh",
@@ -2048,7 +2048,7 @@ dependencies = [
 
 [[package]]
 name = "kurir-ai2-proto"
-version = "0.2.0"
+version = "0.2.0-alpha.1"
 dependencies = [
  "serde",
  "serde_json",
@@ -2058,7 +2058,7 @@ dependencies = [
 
 [[package]]
 name = "kurir-ai2-runner"
-version = "0.2.0"
+version = "0.2.0-alpha.1"
 dependencies = [
  "anyhow",
  "apalis",

@@ -4,6 +4,9 @@
 > compared against. The real, hand-written kurir lives on `master`. This branch
 > is never merged there, and nothing here is published to crates.io.
 >
+> **It's temporary.** Every version is a prerelease, and the real kurir will
+> replace it.
+>
 > It continues from `kurir-ai` (branch `dev/ai-written`, tag `ai-v0.1.0`) under a
 > new name, because the two can't work together.
 
@@ -25,7 +28,7 @@ milestone without reading ahead.
 ## Use it as a git dependency
 
 ```toml
-kurir-ai2-runner = { git = "https://github.com/RoganMatrivski/kurir", tag = "ai-v0.2.0" }
+kurir-ai2-runner = { git = "https://github.com/RoganMatrivski/kurir", tag = "ai-v0.2.0-alpha.1" }
 ```
 
 ## Try it
