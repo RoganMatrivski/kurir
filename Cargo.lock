@@ -1932,8 +1932,6 @@ version = "0.1.0"
 dependencies = [
  "anyhow",
  "iroh",
- "iroh-blobs",
- "irpc-iroh",
  "kurir-ai2-core",
  "kurir-ai2-proto",
  "kurir-ai2-runner",

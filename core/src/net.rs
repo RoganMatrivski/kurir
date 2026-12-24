@@ -1,20 +1,31 @@
 use std::{io::SeekFrom, net::SocketAddr, path::Path, time::Duration};
 
-use anyhow::{Context, bail};
+use anyhow::{Context, anyhow, bail};
 use bao_tree::io::BaoContentItem;
 use futures::StreamExt;
-use iroh::{Endpoint, EndpointAddr, SecretKey, endpoint::presets};
+use iroh::{Endpoint, EndpointAddr, EndpointId, SecretKey, endpoint::presets, protocol::Router};
 use iroh_blobs::{
-    Hash,
+    BlobsProtocol, Hash,
     get::request::{GetBlobItem, get_blob},
+    store::{
+        GcConfig,
+        fs::{FsStore, options::Options},
+    },
 };
+use irpc_iroh::IrohProtocol;
 use serde::{Deserialize, Serialize};
 use tokio::{
     fs::{self, File},
     io::{AsyncSeekExt, AsyncWriteExt},
+    sync::mpsc,
     time::timeout,
 };
 use uuid::Uuid;
+
+use crate::{
+    gate::Gate,
+    release::{CALL_ALPN, Call, CallMessage},
+};
 
 pub(crate) const CONNECT_TIMEOUT: Duration = Duration::from_secs(20);
 
@@ -61,13 +72,62 @@ pub(crate) async fn create_private(path: &Path, bytes: &[u8]) -> std::io::Result
     file.sync_all().await
 }
 
+/// This node's side of the network: its endpoint, and the files it serves.
+#[derive(Debug)]
+pub struct Net {
+    pub endpoint: Endpoint,
+    pub blobs: FsStore,
+    router: Router,
+}
+
+impl Net {
+    /// Starts serving, but only to `peers`. `data` is where this node keeps
+    /// what it needs after a restart. The receiver gets what peers ask.
+    pub async fn start(
+        key: SecretKey,
+        addr: SocketAddr,
+        public_relays: bool,
+        data: &Path,
+        peers: impl IntoIterator<Item = EndpointId>,
+    ) -> anyhow::Result<(Self, mpsc::Receiver<CallMessage>)> {
+        let endpoint = bind(key, addr, public_relays, Gate::new(peers)).await?;
+        let root = std::path::absolute(data.join("blobs"))?;
+        let mut options = Options::new(&root);
+        options.gc = Some(GcConfig {
+            interval: Duration::from_secs(300),
+            add_protected: None,
+        });
+        let blobs = FsStore::load_with_opts(root.join("blobs.db"), options)
+            .await
+            .map_err(|e| anyhow!("can't open the store in {}: {e:#}", root.display()))?;
+        let (calls, incoming) = mpsc::channel(16);
+        let router = Router::builder(endpoint.clone())
+            .accept(iroh_blobs::ALPN, BlobsProtocol::new(&blobs, None))
+            .accept(CALL_ALPN, IrohProtocol::<Call>::with_sender(calls))
+            .spawn();
+        let net = Self {
+            endpoint,
+            blobs,
+            router,
+        };
+        Ok((net, incoming))
+    }
+
+    pub async fn shutdown(self) -> anyhow::Result<()> {
+        self.router.shutdown().await?;
+        self.blobs.shutdown().await?;
+        Ok(())
+    }
+}
+
 /// Opens this node's iroh endpoint. With `public_relays`, nodes on different
 /// networks can find each other through n0's servers. Without, nothing leaves
 /// the networks `addr` listens on.
-pub async fn bind(
+async fn bind(
     key: SecretKey,
     addr: SocketAddr,
     public_relays: bool,
+    gate: Gate,
 ) -> anyhow::Result<Endpoint> {
     let builder = if public_relays {
         Endpoint::builder(presets::N0)
@@ -76,6 +136,7 @@ pub async fn bind(
     };
     let endpoint = builder
         .secret_key(key)
+        .hooks(gate)
         .clear_ip_transports()
         .bind_addr(addr)?
         .bind()

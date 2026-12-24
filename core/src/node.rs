@@ -1,10 +1,13 @@
 use std::path::PathBuf;
 
 use anyhow::Context;
-use iroh::{Endpoint, EndpointId};
+use iroh::EndpointId;
 use kurir_ai2_proto::{NodeConfig, Tags};
+use tokio::sync::mpsc;
 
-use crate::{Store, bind, detect_tags, load_config, load_key, manager::config_from_manager};
+use crate::{
+    CallMessage, Net, Store, detect_tags, load_config, load_key, manager::config_from_manager,
+};
 
 /// A started node: its config, plus everything that comes from it.
 pub struct Node {
@@ -12,7 +15,9 @@ pub struct Node {
     pub config: NodeConfig,
     pub tags: Tags,
     pub store: Store,
-    pub endpoint: Endpoint,
+    pub net: Net,
+    /// What other nodes ask this one. Only producers have answers.
+    pub calls: mpsc::Receiver<CallMessage>,
 }
 
 impl Node {
@@ -23,28 +28,32 @@ impl Node {
     /// - `KURIR_AI2_CONFIG`: without a manager, the config file, `kurir-ai2.toml` by default
     /// - `KURIR_AI2_KEY`: this node's secret key, `kurir-ai2.key` by default,
     ///   made on the first start
+    /// - `KURIR_AI2_DATA`: folder for what this node must keep, `kurir-ai2-data`
+    ///   by default. Every running node needs its own
     pub async fn start() -> anyhow::Result<Self> {
         let key = load_key(&key_path()).await?;
         let config = config().await?;
         let addr = config.listen.parse().context("bad `listen` address")?;
-        let endpoint = bind(key, addr, config.public_relays).await?;
+        let data = env_path("KURIR_AI2_DATA", "kurir-ai2-data");
+        let peers = peers(&config)?;
+        let (net, calls) = Net::start(key, addr, config.public_relays, &data, peers).await?;
         let store = Store::connect(&config.redis_url, &config.prefix).await?;
         Ok(Self {
             name: config.name.clone(),
             tags: detect_tags(&config.tags),
             config,
             store,
-            endpoint,
+            net,
+            calls,
         })
     }
+}
 
-    /// The nodes this one lets in.
-    pub fn peers(&self) -> anyhow::Result<Vec<EndpointId>> {
-        let peers = self.config.peers.iter();
-        peers
-            .map(|p| p.parse().with_context(|| format!("bad peer id {p:?}")))
-            .collect()
-    }
+fn peers(config: &NodeConfig) -> anyhow::Result<Vec<EndpointId>> {
+    let peers = config.peers.iter();
+    peers
+        .map(|p| p.parse().with_context(|| format!("bad peer id {p:?}")))
+        .collect()
 }
 
 pub fn key_path() -> PathBuf {

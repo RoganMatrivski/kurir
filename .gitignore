@@ -19,6 +19,7 @@ target/
 /kurir-ai2.toml
 *.key
 *.config.json
+/kurir-ai2-data/
 /manager/.dev.vars
 
 # Manager build output

@@ -28,7 +28,7 @@ pub struct NodeConfig {
     /// Reach nodes on other networks through n0's public servers.
     #[serde(default)]
     pub public_relays: bool,
-    /// Ids of the nodes that may fetch from and release to this one.
+    /// Ids of the nodes this one talks to. Both sides must list each other.
     #[serde(default)]
     pub peers: Vec<String>,
     /// Producers: the folder to watch.

@@ -31,11 +31,12 @@ kurir-ai2-runner = { git = "https://github.com/RoganMatrivski/kurir", tag = "ai-
 ## Try it
 
 1. Copy `kurir-ai2.example.toml` to `kurir-ai2.toml` and set `redis_url`.
-2. Give the worker its own key, and put its id under `peers`:
-   `KURIR_AI2_KEY=worker.key cargo run -p kurir-ai2-cli -- id`
+2. Give the worker its own key: `KURIR_AI2_KEY=worker.key cargo run -p kurir-ai2-cli -- id`.
+   Put its id under `peers` in the producer's config, and the producer's id in
+   the worker's.
 3. Start `cargo run -p kurir-ai2-echo -- producer`.
 4. In another terminal, start the worker with a config that has another
-   `listen` port: `KURIR_AI2_CONFIG=worker.toml KURIR_AI2_KEY=worker.key cargo run -p kurir-ai2-echo -- worker`
+   `listen` port: `KURIR_AI2_CONFIG=worker.toml KURIR_AI2_KEY=worker.key KURIR_AI2_DATA=worker-data cargo run -p kurir-ai2-echo -- worker`
 5. Drop a text file in `kurir-files/in/`, and watch
    `cargo run -p kurir-ai2-cli -- status`.
 

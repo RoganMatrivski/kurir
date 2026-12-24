@@ -2,6 +2,7 @@
 //! how things are laid out in Redis.
 
 mod config;
+mod gate;
 mod manager;
 mod net;
 mod node;
@@ -11,7 +12,7 @@ mod store;
 mod workers;
 
 pub use config::{detect_tags, load_config};
-pub use net::{FileTicket, bind, fetch, load_key};
+pub use net::{FileTicket, Net, fetch, load_key};
 pub use node::{Node, config, key_path};
-pub use release::{CALL_ALPN, Call, CallMessage, release};
+pub use release::{Call, CallMessage, release};
 pub use store::{MAX_TRIES, Store};

@@ -10,9 +10,6 @@ publish.workspace = true
 
 [dependencies]
 anyhow.workspace = true
-iroh.workspace = true
-iroh-blobs.workspace = true
-irpc-iroh.workspace = true
 kurir-ai2-core.workspace = true
 kurir-ai2-proto.workspace = true
 tokio.workspace = true
@@ -20,5 +17,6 @@ tracing.workspace = true
 uuid = { workspace = true, features = ["v7"] }
 
 [dev-dependencies]
+iroh.workspace = true
 kurir-ai2-runner.workspace = true
 tempfile.workspace = true

@@ -3,7 +3,7 @@
 use std::{path::Path, sync::Arc, time::Duration};
 
 use iroh::{Endpoint, EndpointId, SecretKey};
-use kurir_ai2_core::{FileTicket, Store, bind, fetch, release};
+use kurir_ai2_core::{FileTicket, Net, Store, fetch, release};
 use kurir_ai2_producer::Producer;
 use kurir_ai2_proto::{Step, Tags};
 use kurir_ai2_runner::{Runner, StepError};
@@ -19,10 +19,14 @@ async fn store() -> Store {
         .with_timing(Duration::from_millis(100), Duration::from_secs(2))
 }
 
-async fn endpoint() -> Endpoint {
-    bind(SecretKey::generate(), "127.0.0.1:0".parse().unwrap(), false)
+/// A node that isn't a producer. `folder` is any folder it can keep its data in.
+async fn node(folder: &Path, key: SecretKey, peers: &[EndpointId]) -> Endpoint {
+    let data = folder.join(format!("data-{}", key.public()));
+    let addr = "127.0.0.1:0".parse().unwrap();
+    let (net, _) = Net::start(key, addr, false, &data, peers.to_vec())
         .await
-        .unwrap()
+        .unwrap();
+    net.endpoint.clone()
 }
 
 fn slip(names: &[&str]) -> Vec<Step> {
@@ -35,18 +39,22 @@ fn slip(names: &[&str]) -> Vec<Step> {
         .collect()
 }
 
-async fn start_producer(store: &Store, folder: &Path, steps: &[&str], allowed: EndpointId) {
-    let producer = Producer::start(
-        store.clone(),
-        endpoint().await,
-        folder.to_owned(),
-        slip(steps),
-        [allowed],
-    )
-    .await
-    .unwrap()
-    .revive_after(Duration::ZERO);
+/// Starts a producer and one worker that know each other. Returns the
+/// worker's endpoint and the producer's id.
+async fn start_producer(store: &Store, folder: &Path, steps: &[&str]) -> (Endpoint, EndpointId) {
+    let (key, worker_key) = (SecretKey::generate(), SecretKey::generate());
+    let id = key.public();
+    let addr = "127.0.0.1:0".parse().unwrap();
+    let data = folder.join("data");
+    let (net, calls) = Net::start(key, addr, false, &data, [worker_key.public()])
+        .await
+        .unwrap();
+    let producer = Producer::start(store.clone(), net, calls, folder.to_owned(), slip(steps))
+        .await
+        .unwrap()
+        .revive_after(Duration::ZERO);
     tokio::spawn(producer.run(std::future::pending()));
+    (node(folder, worker_key, &[id]).await, id)
 }
 
 async fn wait_for_file(path: &Path) -> Vec<u8> {
@@ -62,8 +70,7 @@ async fn wait_for_file(path: &Path) -> Vec<u8> {
 #[tokio::test]
 async fn dropped_file_reaches_the_worker() {
     let (store, dir) = (store().await, TempDir::new().unwrap());
-    let worker = endpoint().await;
-    start_producer(&store, dir.path(), &["fetch"], worker.id()).await;
+    let (worker, _) = start_producer(&store, dir.path(), &["fetch"]).await;
 
     let dest = dir.path().join("fetched");
     let step_dest = dest.clone();
@@ -104,8 +111,7 @@ async fn wait_for_name(folder: &Path, name: &str) {
 #[tokio::test]
 async fn file_is_done_only_after_release() {
     let (store, dir) = (store().await, TempDir::new().unwrap());
-    let worker = endpoint().await;
-    start_producer(&store, dir.path(), &["hold", "release"], worker.id()).await;
+    let (worker, _) = start_producer(&store, dir.path(), &["hold", "release"]).await;
     let (reached, go) = (Arc::new(Notify::new()), Arc::new(Notify::new()));
     let (step_reached, step_go) = (reached.clone(), go.clone());
     let runner = Runner::new(store, "w", &Tags::default(), [])
@@ -137,33 +143,40 @@ async fn file_is_done_only_after_release() {
 }
 
 #[tokio::test]
-async fn unknown_nodes_are_refused() {
+async fn both_sides_must_know_each_other() {
     let (store, dir) = (store().await, TempDir::new().unwrap());
-    let (known, stranger) = (endpoint().await, endpoint().await);
-    start_producer(&store, dir.path(), &["grab"], known.id()).await;
+    let (_, producer) = start_producer(&store, dir.path(), &["grab"]).await;
+    // One knows the producer but isn't known there. The other way around, the
+    // node itself doesn't go near it.
+    let stranger = node(dir.path(), SecretKey::generate(), &[producer]).await;
+    let loner = node(dir.path(), SecretKey::generate(), &[]).await;
     let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
     let dest = dir.path().join("stolen");
     let runner =
         Runner::new(store, "w", &Tags::default(), []).step("grab", move |t: FileTicket| {
-            let (stranger, dest, tx) = (stranger.clone(), dest.clone(), tx.clone());
+            let (nodes, dest, tx) = ([stranger.clone(), loner.clone()], dest.clone(), tx.clone());
             async move {
-                let fetched = fetch(&stranger, &t, &dest).await.is_ok();
-                let released = release(&stranger, &t).await.is_ok();
-                tx.send((fetched, released, dest.exists()))?;
+                for node in nodes {
+                    let fetched = fetch(&node, &t, &dest).await.is_ok();
+                    let released = release(&node, &t).await.is_ok();
+                    tx.send((fetched, released, dest.exists()))?;
+                }
                 Ok(t)
             }
         });
     tokio::spawn(runner.run(std::future::pending()));
 
     std::fs::write(dir.path().join("in/secret.txt"), "secret").unwrap();
-    let result = tokio::time::timeout(Duration::from_secs(20), rx.recv()).await;
-    assert_eq!(result.unwrap(), Some((false, false, false)));
+    for _ in 0..2 {
+        let result = tokio::time::timeout(Duration::from_secs(20), rx.recv()).await;
+        assert_eq!(result.unwrap(), Some((false, false, false)));
+    }
 }
 
 #[tokio::test]
 async fn bad_file_ends_up_in_failed() {
     let (store, dir) = (store().await, TempDir::new().unwrap());
-    start_producer(&store, dir.path(), &["read"], endpoint().await.id()).await;
+    start_producer(&store, dir.path(), &["read"]).await;
     let runner = Runner::new(store, "w", &Tags::default(), [])
         .step("read", |_: FileTicket| async {
             Err(StepError::fatal("not an image"))
@@ -187,7 +200,7 @@ async fn bad_file_ends_up_in_failed() {
 #[tokio::test]
 async fn dead_run_gets_a_new_one() {
     let (store, dir) = (store().await, TempDir::new().unwrap());
-    start_producer(&store, dir.path(), &["flaky"], endpoint().await.id()).await;
+    start_producer(&store, dir.path(), &["flaky"]).await;
     let first = Arc::new(std::sync::OnceLock::new());
     let runner =
         Runner::new(store, "w", &Tags::default(), []).step("flaky", move |t: FileTicket| {

@@ -29,11 +29,11 @@ async fn producer(node: Node) -> anyhow::Result<()> {
     let slip = node.config.slips.get("echo").context("no `echo` slip")?;
     let folder = node.config.folder.as_ref().context("`folder` isn't set")?;
     Producer::start(
-        node.store.clone(),
-        node.endpoint.clone(),
+        node.store,
+        node.net,
+        node.calls,
         PathBuf::from(folder),
         slip.clone(),
-        node.peers()?,
     )
     .await?
     .run(stop())
@@ -43,7 +43,7 @@ async fn producer(node: Node) -> anyhow::Result<()> {
 async fn worker(node: Node) -> anyhow::Result<()> {
     let storage = node.config.storage.as_ref();
     let storage = PathBuf::from(storage.context("`storage` isn't set")?);
-    let (fetcher, releaser) = (node.endpoint.clone(), node.endpoint.clone());
+    let (fetcher, releaser) = (node.net.endpoint.clone(), node.net.endpoint.clone());
     let (inputs, outputs) = (storage.clone(), storage);
     Runner::new(node.store, node.name, &node.tags, node.config.needs())
         .step("fetch", move |ticket: FileTicket| {
@@ -71,7 +71,8 @@ async fn worker(node: Node) -> anyhow::Result<()> {
             }
         })
         .run(stop())
-        .await
+        .await?;
+    node.net.shutdown().await
 }
 
 fn run_dir(storage: &Path, ticket: &FileTicket) -> PathBuf {

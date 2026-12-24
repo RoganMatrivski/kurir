@@ -7,7 +7,7 @@ use uuid::Uuid;
 
 use crate::{FileTicket, net::CONNECT_TIMEOUT};
 
-pub const CALL_ALPN: &[u8] = b"kurir-ai2/call/0";
+pub(crate) const CALL_ALPN: &[u8] = b"kurir-ai2/call/0";
 
 /// What nodes can ask each other. `CallMessage` is the same with a way to answer.
 #[rpc_requests(message = CallMessage)]

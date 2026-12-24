@@ -8,35 +8,22 @@
 //! work/<root>/    has a run in progress
 //! done/<root>/    finished and released
 //! failed/<root>/  bad input, with the reason in kurir-error.txt
-//! blobs/          copies being served to workers
 //! ```
 
-mod allow;
 mod release;
 
 use std::{
     collections::{HashMap, HashSet},
     path::{Path, PathBuf},
-    sync::Arc,
     time::{Duration, Instant, SystemTime},
 };
 
 use anyhow::Context;
-use iroh::{Endpoint, EndpointId, protocol::Router};
-use iroh_blobs::{
-    BlobsProtocol,
-    store::{
-        GcConfig,
-        fs::{FsStore, options::Options},
-    },
-};
-use irpc_iroh::IrohProtocol;
-use kurir_ai2_core::{CALL_ALPN, Call, FileTicket, Store};
+use kurir_ai2_core::{CallMessage, FileTicket, Net, Store};
 use kurir_ai2_proto::{Job, RunState, Step};
 use tokio::{fs, sync::mpsc};
 use uuid::Uuid;
 
-use allow::Allow;
 use release::{answer, finish};
 
 /// How often the folder is checked.
@@ -47,8 +34,7 @@ const REVIVE_AFTER: Duration = Duration::from_secs(10 * 60);
 
 pub struct Producer {
     store: Store,
-    router: Router,
-    blobs: FsStore,
+    net: Net,
     folder: PathBuf,
     slip: Vec<Step>,
     /// Size and time of each file in `in/` at the last scan.
@@ -61,13 +47,13 @@ pub struct Producer {
 }
 
 impl Producer {
-    /// Starts serving. Only the nodes in `allowed` may fetch and release files.
+    /// Gets everything ready. `net` and `calls` come from `Net::start`.
     pub async fn start(
         store: Store,
-        endpoint: Endpoint,
+        net: Net,
+        calls: mpsc::Receiver<CallMessage>,
         folder: PathBuf,
         slip: Vec<Step>,
-        allowed: impl IntoIterator<Item = EndpointId>,
     ) -> anyhow::Result<Self> {
         for dir in ["in", "work", "done", "failed"] {
             let dir = folder.join(dir);
@@ -75,41 +61,13 @@ impl Producer {
                 .await
                 .with_context(|| format!("can't create {}", dir.display()))?;
         }
-        let root = std::path::absolute(folder.join("blobs"))?;
-        let mut options = Options::new(&root);
-        options.gc = Some(GcConfig {
-            interval: Duration::from_secs(300),
-            add_protected: None,
-        });
-        let blobs = FsStore::load_with_opts(root.join("blobs.db"), options)
-            .await
-            .map_err(|e| anyhow::anyhow!("can't open the blob store: {e:#}"))?;
         // Each run in work/ tags its file again when it's queued below.
-        blobs.tags().delete_all().await?;
-        let nodes = Arc::new(allowed.into_iter().collect::<HashSet<_>>());
-        let (calls, incoming) = mpsc::channel(16);
+        net.blobs.tags().delete_all().await?;
         // Apart from the scans, since a big file can keep one busy for a while.
-        tokio::spawn(answer(incoming, folder.clone()));
-        let router = Router::builder(endpoint)
-            .accept(
-                iroh_blobs::ALPN,
-                Allow {
-                    nodes: nodes.clone(),
-                    inner: BlobsProtocol::new(&blobs, None),
-                },
-            )
-            .accept(
-                CALL_ALPN,
-                Allow {
-                    nodes,
-                    inner: IrohProtocol::<Call>::with_sender(calls),
-                },
-            )
-            .spawn();
+        tokio::spawn(answer(calls, folder.clone()));
         Ok(Self {
             store,
-            router,
-            blobs,
+            net,
             folder,
             slip,
             seen: HashMap::new(),
@@ -139,9 +97,7 @@ impl Producer {
                 tracing::warn!("scan failed, trying again: {e:#}");
             }
         }
-        self.router.shutdown().await?;
-        self.blobs.shutdown().await?;
-        Ok(())
+        self.net.shutdown().await
     }
 
     async fn scan(&mut self) -> anyhow::Result<()> {
@@ -159,7 +115,7 @@ impl Producer {
         }
         // Released runs no longer need their copy.
         for root in self.queued.clone().difference(&active) {
-            self.blobs.tags().delete(root.to_string()).await?;
+            self.net.blobs.tags().delete(root.to_string()).await?;
             self.queued.remove(root);
         }
         Ok(())
@@ -237,6 +193,7 @@ impl Producer {
             .context("the run's folder is empty")?;
         // The tag keeps the copy until the run is over.
         let blob = self
+            .net
             .blobs
             .blobs()
             .add_path(std::path::absolute(file.path())?)
@@ -246,7 +203,7 @@ impl Producer {
             root,
             name: file.file_name().to_string_lossy().into_owned(),
             hash: blob.hash,
-            source: self.router.endpoint().addr(),
+            source: self.net.endpoint.addr(),
         };
         self.store
             .enqueue(Job::new(root, self.slip.clone(), payload))
