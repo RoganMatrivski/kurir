@@ -30,13 +30,14 @@ use iroh_blobs::{
         fs::{FsStore, options::Options},
     },
 };
-use kurir_ai2_core::{FileTicket, RELEASE_ALPN, Store};
+use irpc_iroh::IrohProtocol;
+use kurir_ai2_core::{CALL_ALPN, Call, FileTicket, Store};
 use kurir_ai2_proto::{Job, RunState, Step};
-use tokio::fs;
+use tokio::{fs, sync::mpsc};
 use uuid::Uuid;
 
 use allow::Allow;
-use release::{Release, finish};
+use release::{answer, finish};
 
 /// How often the folder is checked.
 const SCAN_EVERY: Duration = Duration::from_secs(1);
@@ -86,6 +87,9 @@ impl Producer {
         // Each run in work/ tags its file again when it's queued below.
         blobs.tags().delete_all().await?;
         let nodes = Arc::new(allowed.into_iter().collect::<HashSet<_>>());
+        let (calls, incoming) = mpsc::channel(16);
+        // Apart from the scans, since a big file can keep one busy for a while.
+        tokio::spawn(answer(incoming, folder.clone()));
         let router = Router::builder(endpoint)
             .accept(
                 iroh_blobs::ALPN,
@@ -95,12 +99,10 @@ impl Producer {
                 },
             )
             .accept(
-                RELEASE_ALPN,
+                CALL_ALPN,
                 Allow {
                     nodes,
-                    inner: Release {
-                        folder: folder.clone(),
-                    },
+                    inner: IrohProtocol::<Call>::with_sender(calls),
                 },
             )
             .spawn();
