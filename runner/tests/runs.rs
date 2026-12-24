@@ -1,11 +1,14 @@
 //! Needs KURIR_AI_TEST_REDIS. See the README.
 
-use std::time::Duration;
+use std::{sync::Arc, time::Duration};
 
 use kurir_ai_core::Store;
-use kurir_ai_proto::{Job, Needs, Step, Tags};
-use kurir_ai_runner::Runner;
-use tokio::{sync::mpsc, time::timeout};
+use kurir_ai_proto::{Job, Needs, RunState, RunStatus, Step, Tags};
+use kurir_ai_runner::{Runner, StepError};
+use tokio::{
+    sync::{Notify, mpsc},
+    time::timeout,
+};
 use uuid::Uuid;
 
 /// Each test gets its own key prefix, so they can run at the same time.
@@ -37,6 +40,21 @@ async fn recv(rx: &mut mpsc::UnboundedReceiver<String>) -> String {
         .await
         .expect("nothing arrived in time")
         .unwrap()
+}
+
+async fn wait_until(store: &Store, root: Uuid, wanted: impl Fn(&RunStatus) -> bool) -> RunStatus {
+    timeout(Duration::from_secs(15), async {
+        loop {
+            if let Some(status) = store.status(root).await.unwrap()
+                && wanted(&status)
+            {
+                return status;
+            }
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    })
+    .await
+    .expect("the run never got there")
 }
 
 #[tokio::test]
@@ -122,5 +140,70 @@ async fn ticket_hops_to_the_worker_that_can_run_it() {
     for _ in 0..10 {
         let out = recv(&mut rx).await;
         assert!(out.ends_with(" arm"), "{out}");
+    }
+}
+
+#[tokio::test]
+async fn status_follows_the_run() {
+    let store = store().await;
+    let gate = Arc::new(Notify::new());
+    let step_gate = gate.clone();
+    let runner = Runner::new(store.clone(), "w", &tags(&[]), [])
+        .step("first", |p: String| async move { Ok(p) })
+        .step("second", move |p| {
+            let gate = step_gate.clone();
+            async move {
+                gate.notified().await;
+                Ok(p)
+            }
+        });
+    tokio::spawn(runner.run(std::future::pending()));
+
+    let first = Job::new(
+        Uuid::now_v7(),
+        vec![step("first"), step("second")],
+        String::new(),
+    );
+    store.enqueue(first.clone()).await.unwrap();
+    let status = wait_until(&store, first.root, |s| {
+        s.state == RunState::Running && s.index == 1
+    })
+    .await;
+    assert_eq!(status.step, "second");
+
+    // An old ticket coming back must not move the run backwards.
+    store
+        .set_status(&first, RunState::Running, None)
+        .await
+        .unwrap();
+    assert_eq!(store.status(first.root).await.unwrap(), Some(status));
+
+    gate.notify_one();
+    wait_until(&store, first.root, |s| s.state == RunState::Finished).await;
+    let runs = store.recent_runs(10).await.unwrap();
+    assert_eq!(runs.len(), 1);
+    assert_eq!(runs[0].0, first.root);
+}
+
+#[tokio::test]
+async fn bad_input_and_panics_are_fatal() {
+    let store = store().await;
+    let runner = Runner::new(store.clone(), "w", &tags(&[]), [])
+        .step("bad", |_: String| async {
+            Err(StepError::fatal("not an image"))
+        })
+        .step("panics", |_| async { panic!("bug") });
+    tokio::spawn(runner.run(std::future::pending()));
+
+    for (name, error) in [
+        ("bad", "not an image"),
+        ("panics", "the step panicked"),
+        ("missing", "this worker has no code for the step"),
+    ] {
+        let job = Job::new(Uuid::now_v7(), vec![step(name)], String::new());
+        store.enqueue(job.clone()).await.unwrap();
+        let status = wait_until(&store, job.root, |s| s.state.is_over()).await;
+        assert_eq!(status.state, RunState::Fatal, "{name}");
+        assert_eq!(status.error.as_deref(), Some(error));
     }
 }

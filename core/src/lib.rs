@@ -2,6 +2,7 @@
 //! how things are laid out in Redis.
 
 mod config;
+mod status;
 mod store;
 
 pub use config::{detect_tags, load_config};

@@ -12,7 +12,7 @@ use anyhow::Context;
 use apalis::prelude::*;
 use futures::{FutureExt, future::BoxFuture};
 use kurir_ai_core::Store;
-use kurir_ai_proto::{Job, Needs, Tags};
+use kurir_ai_proto::{Job, Needs, RunState, Tags};
 use serde::{Serialize, de::DeserializeOwned};
 use uuid::Uuid;
 
@@ -120,23 +120,39 @@ where
     P: Serialize + DeserializeOwned + Clone + Send + Sync + Unpin + 'static,
 {
     let step = job.current().ok_or_else(|| abort("empty slip"))?;
-    let run = steps
-        .get(&step.name)
-        .ok_or_else(|| abort(format!("no code for step {:?}", step.name)))?;
+    store.set_status(&job, RunState::Running, None).await?;
     // A panic is a bug in the step, so trying again won't help.
-    let result = AssertUnwindSafe(async { run(job.payload.clone()).await })
-        .catch_unwind()
-        .await
-        .unwrap_or_else(|_| Err(StepError::fatal("the step panicked")));
+    let result = AssertUnwindSafe(async {
+        match steps.get(&step.name) {
+            Some(run) => run(job.payload.clone()).await,
+            None => Err(StepError::fatal("this worker has no code for the step")),
+        }
+    })
+    .catch_unwind()
+    .await
+    .unwrap_or_else(|_| Err(StepError::fatal("the step panicked")));
     match result {
         Ok(payload) => {
-            if let Some(next) = job.next(payload) {
-                store.enqueue(next).await?;
+            match job.next(payload) {
+                Some(next) => store.enqueue(next).await?,
+                None => store.set_status(&job, RunState::Finished, None).await?,
             }
             Ok(())
         }
-        Err(StepError::Fatal(e)) => Err(abort(format!("{e:#}"))),
-        Err(StepError::Retry(e)) => Err(format!("{e:#}").into()),
+        Err(StepError::Fatal(e)) => {
+            let e = format!("{e:#}");
+            store
+                .set_status(&job, RunState::Fatal, Some(e.clone()))
+                .await?;
+            Err(abort(e))
+        }
+        Err(StepError::Retry(e)) => {
+            let e = format!("{e:#}");
+            store
+                .set_status(&job, RunState::Queued, Some(e.clone()))
+                .await?;
+            Err(e.into())
+        }
     }
 }
 

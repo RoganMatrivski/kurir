@@ -3,7 +3,7 @@ use std::time::Duration;
 use anyhow::Context;
 use apalis::prelude::{TaskBuilder, TaskSink};
 use apalis_redis::{Config, ConnectionManager, RedisStorage};
-use kurir_ai_proto::{Job, Needs};
+use kurir_ai_proto::{Job, Needs, RunState};
 use serde::{Serialize, de::DeserializeOwned};
 
 /// How many times a step is tried before its run counts as dead.
@@ -39,6 +39,14 @@ impl Store {
         self
     }
 
+    pub(crate) fn conn(&self) -> ConnectionManager {
+        self.conn.clone()
+    }
+
+    pub(crate) fn key(&self, name: &str) -> String {
+        format!("{}:{name}", self.prefix)
+    }
+
     /// The apalis queue for a lane. Named explicitly: apalis's default is the
     /// Rust type name, so renaming a module would silently split the queue.
     pub fn lane<P>(&self, needs: &Needs) -> RedisStorage<Job<P>>
@@ -46,7 +54,7 @@ impl Store {
         P: Serialize + DeserializeOwned + Send + Sync + Unpin + 'static,
     {
         let config = Config::default()
-            .queue(format!("{}:{}", self.prefix, needs.lane()))
+            .queue(self.key(&needs.lane()))
             // Never hold more jobs than are being worked on, so other workers can take them.
             .batch_size(1)
             // An idle apalis-redis worker only looks for work on its heartbeat, so
@@ -64,6 +72,9 @@ impl Store {
         P: Serialize + DeserializeOwned + Send + Sync + Unpin + 'static,
     {
         let step = job.current().context("a job needs at least one step")?;
+        // Status first: once the ticket is in, a worker may already be on it.
+        self.write_status(&job, RunState::Queued, None, true)
+            .await?;
         let mut lane = self.lane::<P>(&step.needs);
         let id = format!("{}.{}", job.root, job.index);
         let task = TaskBuilder::new(job)

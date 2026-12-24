@@ -470,6 +470,7 @@ version = "0.1.0"
 dependencies = [
  "anyhow",
  "kurir-ai-core",
+ "tokio",
 ]
 
 [[package]]
@@ -480,8 +481,11 @@ dependencies = [
  "apalis",
  "apalis-redis",
  "kurir-ai-proto",
+ "redis",
  "serde",
+ "serde_json",
  "toml",
+ "uuid",
 ]
 
 [[package]]

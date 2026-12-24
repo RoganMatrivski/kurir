@@ -1,16 +1,18 @@
 use std::path::PathBuf;
 
 use anyhow::bail;
-use kurir_ai_core::{detect_tags, load_config};
+use kurir_ai_core::{Store, detect_tags, load_config};
 
 const HELP: &str = "\
 usage: kurir-ai <command>
 
-  tags    what this machine can do
+  tags      what this machine can do
+  status    the last 20 runs and the step each one is on
 
 The config file is kurir-ai.toml, or the one KURIR_AI_CONFIG points to.";
 
-fn main() -> anyhow::Result<()> {
+#[tokio::main]
+async fn main() -> anyhow::Result<()> {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let args: Vec<&str> = args.iter().map(String::as_str).collect();
     let config = || {
@@ -21,6 +23,15 @@ fn main() -> anyhow::Result<()> {
         ["tags"] => {
             for tag in detect_tags(&config()?.tags).0 {
                 println!("{tag}");
+            }
+        }
+        ["status"] => {
+            let config = config()?;
+            let store = Store::connect(&config.redis_url, config.prefix).await?;
+            for (root, run) in store.recent_runs(20).await? {
+                let state = format!("{:?}", run.state).to_lowercase();
+                let error = run.error.map(|e| format!("  {e}")).unwrap_or_default();
+                println!("{root}  {state:<8}  {}{error}", run.step);
             }
         }
         [] | ["help" | "--help" | "-h"] => println!("{HELP}"),
