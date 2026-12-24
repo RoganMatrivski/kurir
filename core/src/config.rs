@@ -1,10 +1,11 @@
 use std::{env::consts, path::Path};
 
 use anyhow::Context;
-use kurir_ai2_proto::{NodeConfig, Tags};
+use kurir_ai2_proto::Tags;
+use serde::de::DeserializeOwned;
 
 /// Reads a TOML config file. `kurir-ai2.example.toml` shows every setting.
-pub fn load_config(path: &Path) -> anyhow::Result<NodeConfig> {
+pub fn load_config<T: DeserializeOwned>(path: &Path) -> anyhow::Result<T> {
     let text = std::fs::read_to_string(path)
         .with_context(|| format!("can't read config {}", path.display()))?;
     toml::from_str(&text).with_context(|| format!("bad config {}", path.display()))
@@ -29,6 +30,7 @@ pub fn detect_tags(configured: &Tags) -> Tags {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use kurir_ai2_proto::NodeConfig;
 
     #[test]
     fn detected_tags_join_the_configured_ones() {
@@ -48,10 +50,7 @@ mod tests {
 
     #[test]
     fn the_example_config_is_valid() {
-        load_config(Path::new(concat!(
-            env!("CARGO_MANIFEST_DIR"),
-            "/../kurir-ai2.example.toml"
-        )))
-        .unwrap();
+        let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../kurir-ai2.example.toml");
+        load_config::<NodeConfig>(Path::new(path)).unwrap();
     }
 }

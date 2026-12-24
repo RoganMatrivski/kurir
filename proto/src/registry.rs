@@ -3,8 +3,18 @@ use std::collections::BTreeMap;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 
-/// Settings that must never leave the machine that needs them.
-const SECRETS: [&str; 1] = ["redis_url"];
+use crate::NodeConfig;
+
+/// Settings that can't be shared: passwords, because every node can read the
+/// registry, and what a node needs before it can read the registry.
+const OWN_FILE_ONLY: [&str; 6] = [
+    "redis_url",
+    "prefix",
+    "listen",
+    "public_relays",
+    "peers",
+    "notebook",
+];
 
 /// Every node and its settings.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
@@ -30,68 +40,90 @@ pub struct NodeEntry {
 }
 
 impl Registry {
-    /// A node's settings with all layers applied, or `None` if it isn't listed.
-    pub fn settings(&self, id: &str) -> Option<Map<String, Value>> {
+    /// A node's config with all layers applied, or `None` if it isn't listed.
+    /// `own` is what the machine's own file says, and wins over the rest.
+    pub fn config_for(
+        &self,
+        id: &str,
+        own: Map<String, Value>,
+    ) -> Option<serde_json::Result<NodeConfig>> {
         let node = self.nodes.get(id)?;
         let mut settings = self.global.clone();
         settings.extend(self.roles.get(&node.role).cloned().unwrap_or_default());
         settings.extend(node.config.clone());
         settings.insert("name".into(), node.name.clone().into());
-        Some(settings)
+        settings.extend(own);
+        Some(serde_json::from_value(settings.into()))
     }
 
-    pub fn has_secrets(&self) -> bool {
+    /// Finds mistakes that would leak a password, or stop a node from starting.
+    pub fn check(&self) -> Result<(), String> {
         let nodes = self.nodes.values().map(|n| &n.config);
-        let mut layers = nodes.chain(self.roles.values()).chain([&self.global]);
-        layers.any(|layer| SECRETS.iter().any(|key| layer.contains_key(*key)))
-    }
-
-    pub fn without_secrets(mut self) -> Self {
-        let nodes = self.nodes.values_mut().map(|n| &mut n.config);
-        let layers = nodes.chain(self.roles.values_mut());
-        for layer in layers.chain([&mut self.global]) {
-            layer.retain(|key, _| !SECRETS.contains(&key.as_str()));
+        for layer in nodes.chain(self.roles.values()).chain([&self.global]) {
+            if let Some(key) = OWN_FILE_ONLY.iter().find(|key| layer.contains_key(**key)) {
+                return Err(format!("`{key}` belongs in each machine's own file"));
+            }
         }
-        self
+        for (id, node) in &self.nodes {
+            if let Some(Err(e)) = self.config_for(id, Map::new()) {
+                return Err(format!("bad settings for {}: {e}", node.name));
+            }
+        }
+        Ok(())
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::Tags;
     use serde_json::json;
 
     fn registry() -> Registry {
         serde_json::from_value(json!({
-            "global": {"prefix": "global", "storage": "global", "folder": "global"},
-            "roles": {"worker": {"prefix": "role", "storage": "role"}},
-            "nodes": {"a": {"name": "A", "role": "worker", "config": {"storage": "node"}}},
+            "global": {"folder": "global", "storage": "global", "tags": ["global"]},
+            "roles": {"worker": {"storage": "role", "tags": ["role"]}},
+            "nodes": {"a": {"name": "A", "role": "worker", "config": {"tags": ["node"]}}},
         }))
         .unwrap()
     }
 
-    #[test]
-    fn layers_from_global_to_node() {
-        let settings = registry().settings("a").unwrap();
-        let expected =
-            json!({"name": "A", "folder": "global", "prefix": "role", "storage": "node"});
-        assert_eq!(Value::from(settings), expected);
-        assert!(registry().settings("b").is_none());
+    fn own(settings: Value) -> Map<String, Value> {
+        serde_json::from_value(settings).unwrap()
     }
 
     #[test]
-    fn secrets_are_found_and_removed_in_every_layer() {
-        assert!(!registry().has_secrets());
-        for layer in ["global", "role", "node"] {
-            let mut leaky = registry();
-            let settings = match layer {
-                "global" => &mut leaky.global,
-                "role" => leaky.roles.get_mut("worker").unwrap(),
-                _ => &mut leaky.nodes.get_mut("a").unwrap().config,
-            };
-            settings.insert("redis_url".into(), "redis://:password@x".into());
-            assert!(leaky.has_secrets());
-            assert_eq!(leaky.without_secrets(), registry());
+    fn layers_from_global_to_the_own_file() {
+        let config = registry()
+            .config_for("a", own(json!({"redis_url": "redis://x"})))
+            .unwrap()
+            .unwrap();
+        assert_eq!(config.name, "A");
+        assert_eq!(config.folder.as_deref(), Some("global"));
+        assert_eq!(config.storage.as_deref(), Some("role"));
+        assert_eq!(config.tags, Tags(["node".parse().unwrap()].into()));
+        assert_eq!(config.redis_url, "redis://x");
+
+        let config = registry().config_for("a", own(json!({"storage": "own"})));
+        assert_eq!(config.unwrap().unwrap().storage.as_deref(), Some("own"));
+        assert!(registry().config_for("b", Map::new()).is_none());
+    }
+
+    #[test]
+    fn mistakes_are_found_in_every_layer() {
+        assert_eq!(registry().check(), Ok(()));
+        for (key, problem) in [("redis_url", "own file"), ("stoarge", "bad settings for A")] {
+            for layer in ["global", "role", "node"] {
+                let mut wrong = registry();
+                let settings = match layer {
+                    "global" => &mut wrong.global,
+                    "role" => wrong.roles.get_mut("worker").unwrap(),
+                    _ => &mut wrong.nodes.get_mut("a").unwrap().config,
+                };
+                settings.insert(key.into(), "x".into());
+                let found = wrong.check().unwrap_err();
+                assert!(found.contains(problem), "{layer}: {found}");
+            }
         }
     }
 }

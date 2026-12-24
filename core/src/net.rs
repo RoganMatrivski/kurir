@@ -64,7 +64,7 @@ pub async fn load_key(path: &Path) -> anyhow::Result<SecretKey> {
 }
 
 /// Makes a new file that other users of this machine can't read.
-pub(crate) async fn create_private(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
+async fn create_private(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
     let mut options = File::options();
     options.write(true).create_new(true);
     #[cfg(unix)]

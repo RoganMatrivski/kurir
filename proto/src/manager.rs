@@ -3,11 +3,9 @@
 use ed25519_dalek::{Signature, VerifyingKey};
 use serde::{Deserialize, Serialize};
 
-use crate::{NodeConfig, NodeEntry, Registry};
+use crate::{NodeEntry, Registry, config::default_prefix};
 
-/// Where a node gets its config.
-pub const CONFIG_PATH: &str = "/config";
-/// Where the admin machine gets everything but the secrets.
+/// Where the admin machine gets the registry.
 pub const REGISTRY_PATH: &str = "/registry";
 /// The role a node needs for that.
 pub const ADMIN: &str = "admin";
@@ -33,6 +31,9 @@ pub struct ManagerConfig {
     pub registry: Registry,
     /// A read-only Redis login for the dashboard.
     pub status_redis_url: String,
+    /// The `prefix` in the nodes' files.
+    #[serde(default = "default_prefix")]
+    pub prefix: String,
 }
 
 /// A request as the manager got it.
@@ -56,30 +57,15 @@ pub enum Refused {
     BadSignature,
     #[error("only for nodes with the role `{ADMIN}`")]
     NotAdmin,
-    #[error("bad config for this node: {0}")]
-    BadConfig(String),
 }
 
 impl ManagerConfig {
-    /// Checks a request for `CONFIG_PATH` and gives the node's config.
-    pub fn config_for(&self, request: &Request, now: u64) -> Result<NodeConfig, Refused> {
-        self.check(request, now)?;
-        let settings = self.registry.settings(request.id);
-        let mut config = settings.ok_or(Refused::UnknownNode)?;
-        // Everyone in the registry may talk to everyone else, unless set otherwise.
-        config.entry("peers").or_insert_with(|| {
-            let others = self.registry.nodes.keys().filter(|id| *id != request.id);
-            others.cloned().collect()
-        });
-        serde_json::from_value(config.into()).map_err(|e| Refused::BadConfig(e.to_string()))
-    }
-
-    /// Checks a request for `REGISTRY_PATH` and gives what may be shared.
-    pub fn registry_for(&self, request: &Request, now: u64) -> Result<Registry, Refused> {
+    /// Checks a request for `REGISTRY_PATH`.
+    pub fn registry_for(&self, request: &Request, now: u64) -> Result<&Registry, Refused> {
         if self.check(request, now)?.role != ADMIN {
             return Err(Refused::NotAdmin);
         }
-        Ok(self.registry.clone().without_secrets())
+        Ok(&self.registry)
     }
 
     fn check(&self, request: &Request, now: u64) -> Result<&NodeEntry, Refused> {
@@ -134,9 +120,8 @@ mod tests {
         let (a, b) = (key(1).1, key(2).1);
         serde_json::from_value(json!({
             "registry": {
-                "global": {"redis_url": "redis://x"},
                 "nodes": {
-                    a: {"name": "a", "role": "worker", "config": {"tags": ["gpu:cuda"]}},
+                    a: {"name": "a", "role": "worker"},
                     b: {"name": "b", "role": "admin"},
                 },
             },
@@ -156,29 +141,15 @@ mod tests {
     }
 
     #[test]
-    fn a_node_gets_its_config() {
-        let (a, id) = key(1);
-        let signature = sign(&a, HOST, CONFIG_PATH, NOW);
-        let config = manager()
-            .config_for(&request(CONFIG_PATH, &id, &signature), NOW + 5)
-            .unwrap();
-        assert_eq!(config.name, "a");
-        assert_eq!(config.redis_url, "redis://x");
-        assert_eq!(config.peers, [key(2).1]);
-        assert_eq!(config.tags.0.len(), 1);
-    }
-
-    #[test]
-    fn only_the_admin_gets_the_registry_and_no_secrets() {
+    fn only_the_admin_gets_the_registry() {
+        let manager = manager();
         let ask = |n| {
             let (key, id) = key(n);
             let signature = sign(&key, HOST, REGISTRY_PATH, NOW);
-            manager().registry_for(&request(REGISTRY_PATH, &id, &signature), NOW)
+            manager.registry_for(&request(REGISTRY_PATH, &id, &signature), NOW + 5)
         };
-        assert_eq!(ask(1).unwrap_err(), Refused::NotAdmin);
-        let registry = ask(2).unwrap();
-        assert_eq!(registry.nodes.len(), 2);
-        assert!(!registry.has_secrets());
+        assert_eq!(ask(1), Err(Refused::NotAdmin));
+        assert_eq!(ask(2), Ok(&manager.registry));
     }
 
     #[test]
@@ -187,11 +158,11 @@ mod tests {
         let ask = |id: &str, time, signature: String| {
             let request = Request {
                 time,
-                ..request(CONFIG_PATH, id, &signature)
+                ..request(REGISTRY_PATH, id, &signature)
             };
-            manager().config_for(&request, NOW).unwrap_err()
+            manager().registry_for(&request, NOW).unwrap_err()
         };
-        let sign = |key: &SigningKey, host, time| sign(key, host, CONFIG_PATH, time);
+        let sign = |key: &SigningKey, host, time| sign(key, host, REGISTRY_PATH, time);
         assert_eq!(ask(&c_id, NOW, sign(&c, HOST, NOW)), Refused::UnknownNode);
         // Someone else's id.
         assert_eq!(ask(&b_id, NOW, sign(&a, HOST, NOW)), Refused::BadSignature);
@@ -199,7 +170,7 @@ mod tests {
         let elsewhere = sign(&a, "evil.example", NOW);
         assert_eq!(ask(&a_id, NOW, elsewhere), Refused::BadSignature);
         // Meant for another path.
-        let other = super::tests::sign(&a, HOST, REGISTRY_PATH, NOW);
+        let other = super::tests::sign(&a, HOST, "/other", NOW);
         assert_eq!(ask(&a_id, NOW, other), Refused::BadSignature);
         // Time changed after signing.
         let older = sign(&a, HOST, NOW - 1);

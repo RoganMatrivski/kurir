@@ -118,9 +118,7 @@ impl Notebook {
                 "this machine isn't under `nodes`, so the others would shut it out. Its id: {me}"
             );
         }
-        if registry.has_secrets() {
-            bail!("the registry has a `redis_url`, and every node would get to read it");
-        }
+        registry.check().map_err(anyhow::Error::msg)?;
         if self.copy.registry.borrow().as_ref() == Some(registry) {
             return Ok(false);
         }
@@ -313,7 +311,7 @@ mod tests {
         }
     }
 
-    fn registry(machines: &[Machine], prefix: &str) -> Registry {
+    fn registry(machines: &[Machine], folder: &str) -> Registry {
         let entry = |m: &Machine| {
             let entry = NodeEntry {
                 name: "n".into(),
@@ -326,7 +324,7 @@ mod tests {
             nodes: machines.iter().map(entry).collect(),
             ..Default::default()
         };
-        registry.global.insert("prefix".into(), prefix.into());
+        registry.global.insert("folder".into(), folder.into());
         registry
     }
 
@@ -341,8 +339,8 @@ mod tests {
             all[2].on(Some(&ticket)).await,
         );
 
-        for prefix in ["first", "second"] {
-            let new = registry(&all, prefix);
+        for folder in ["first", "second"] {
+            let new = registry(&all, folder);
             assert!(admin.notebook.publish(&new).await.unwrap());
             assert!(!admin.notebook.publish(&new).await.unwrap());
             a.wait_for(&new).await;

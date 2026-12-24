@@ -19,7 +19,7 @@ without reading ahead.
 | `runner/` | The worker loop |
 | `producer/` | Watches a folder, serves its files, moves them when their run ends |
 | `cli/` | `kurir-ai2 id`, `tags`, `status` and `notebook` |
-| `manager/` | Config server and dashboard for Cloudflare Workers |
+| `manager/` | Registry and dashboard for Cloudflare Workers |
 | `examples/echo/` | The smallest complete app |
 
 ## Use it as a git dependency
@@ -40,28 +40,27 @@ kurir-ai2-runner = { git = "https://github.com/RoganMatrivski/kurir", tag = "ai-
 5. Drop a text file in `kurir-files/in/`, and watch
    `cargo run -p kurir-ai2-cli -- status`.
 
-## With the manager
+## With a notebook
 
-Nodes started with `KURIR_AI2_MANAGER=<url>` need only that and their key. They
-save each answer next to the key, and start from that copy when the manager is
-down. A node the manager refuses loses its copy and doesn't start.
+Instead of a full config file on every node, one machine, the admin, keeps the
+list of nodes and their settings. It publishes them in a notebook: an iroh-docs
+document that every node keeps a copy of. Every node can read all of it, so
+passwords stay in each node's own file.
 
-To run the manager on your machine, copy `manager/.dev.vars.example` to
-`manager/.dev.vars`, fill it in, then `npm install` and `npm run dev` in
-`manager/`. It needs `worker-build` 0.8 (`cargo install worker-build@0.8.7`).
+1. Give the manager the registry: copy `manager/.dev.vars.example` to
+   `manager/.dev.vars`, fill it in, then `npm install` and `npm run dev` in
+   `manager/`. It needs `worker-build` 0.8 (`cargo install worker-build@0.8.7`).
+   The admin machine needs the role `admin`.
+2. On the admin machine, set a fixed `listen` port in `kurir-ai2.toml`, and run
+   `KURIR_AI2_MANAGER=<url> kurir-ai2 notebook`. It prints a ticket.
+3. A node's own file then only needs `redis_url`, `listen` and
+   `notebook = "<ticket>"`. The rest comes from the registry: `global` settings,
+   then the node's role, then the node itself.
 
-### The notebook
-
-One machine, the admin, copies the manager's list of nodes into a notebook: an
-iroh-docs document that every node keeps a copy of. Passwords stay out of it.
-
-1. Give the admin machine the role `admin` in the manager, and a fixed `listen`
-   port.
-2. Run `KURIR_AI2_MANAGER=<url> kurir-ai2 notebook` there. It prints a ticket.
-3. Put the ticket under `notebook` in the manager's `global` settings.
-
-From then on the notebook says who may connect. Remove a node from the manager,
-and within seconds the others hang up on it and refuse it, without a restart.
+After the first start a node has its own copy, and starts without the admin or
+the manager. The notebook also says who may connect. Remove a node from the
+registry, and within seconds the others hang up on it and refuse it, without a
+restart.
 
 ### The dashboard
 
@@ -72,8 +71,8 @@ ACL SETUSER viewer on >PASSWORD ~kurir-ai2:status:* ~kurir-ai2:runs ~kurir-ai2:w
 ```
 
 **The dashboard has no login.** Before deploying it, put `/` behind Cloudflare
-Access. Leave `/config` and `/registry` out of that: nodes prove themselves with
-their key.
+Access. Leave `/registry` out of that: the admin machine proves itself with its
+key.
 
 ## Things the docs left open, or that surprised us
 

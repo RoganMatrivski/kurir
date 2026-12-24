@@ -12,13 +12,9 @@ use axum::{
     routing::get,
 };
 use kurir_ai2_proto::{
-    NodeConfig, RunStatus, WorkerInfo, keys,
-    manager::{
-        CONFIG_PATH, ID_HEADER, ManagerConfig, REGISTRY_PATH, Refused, Request, SIGNATURE_HEADER,
-        TIME_HEADER,
-    },
+    RunStatus, WorkerInfo, keys,
+    manager::{ID_HEADER, ManagerConfig, REGISTRY_PATH, Request, SIGNATURE_HEADER, TIME_HEADER},
 };
-use serde::Serialize;
 use tower_service::Service;
 use uuid::Uuid;
 use worker::{Context, Env, HttpRequest, console_error, console_warn, event};
@@ -33,7 +29,6 @@ type Error = Box<dyn std::error::Error + Send + Sync>;
 async fn fetch(req: HttpRequest, env: Env, _ctx: Context) -> worker::Result<Response> {
     let mut app = Router::new()
         .route("/", get(dashboard))
-        .route(CONFIG_PATH, get(config))
         .route(REGISTRY_PATH, get(registry))
         .with_state(env);
     Ok(app.call(req).await?)
@@ -51,21 +46,8 @@ fn now() -> u64 {
     worker::Date::now().as_millis() / 1000
 }
 
-async fn config(State(env): State<Env>, headers: HeaderMap) -> Response {
-    answer(&env, CONFIG_PATH, &headers, ManagerConfig::config_for)
-}
-
 async fn registry(State(env): State<Env>, headers: HeaderMap) -> Response {
-    answer(&env, REGISTRY_PATH, &headers, ManagerConfig::registry_for)
-}
-
-fn answer<T: Serialize>(
-    env: &Env,
-    path: &str,
-    headers: &HeaderMap,
-    find: fn(&ManagerConfig, &Request, u64) -> Result<T, Refused>,
-) -> Response {
-    let manager = match load(env) {
+    let manager = match load(&env) {
         Ok(manager) => manager,
         Err(e) => return broken(e),
     };
@@ -77,16 +59,16 @@ fn answer<T: Serialize>(
     };
     let request = Request {
         host: text(header::HOST.as_str()),
-        path,
+        path: REGISTRY_PATH,
         id: text(ID_HEADER),
         time: text(TIME_HEADER).parse().unwrap_or(0),
         signature: text(SIGNATURE_HEADER),
     };
-    match find(&manager, &request, now()) {
-        Ok(found) => ([(header::CACHE_CONTROL, "no-store")], Json(found)).into_response(),
+    match manager.registry_for(&request, now()) {
+        Ok(registry) => ([(header::CACHE_CONTROL, "no-store")], Json(registry)).into_response(),
         Err(why) => {
             // The caller learns nothing about which check failed.
-            console_warn!("refused {:?} at {path}: {why}", request.id);
+            console_warn!("refused {:?}: {why}", request.id);
             StatusCode::UNAUTHORIZED.into_response()
         }
     }
@@ -117,13 +99,7 @@ async fn dashboard(State(env): State<Env>) -> Response {
 async fn read_state(
     manager: &ManagerConfig,
 ) -> Result<(Vec<WorkerInfo>, Vec<(Uuid, RunStatus)>), Error> {
-    // Only the prefix matters, but this also fills in its default.
-    let global: NodeConfig = {
-        let mut global = manager.registry.global.clone();
-        global.insert("name".into(), "manager".into());
-        serde_json::from_value(global.into())?
-    };
-    let key = |name: &str| format!("{}:{name}", global.prefix);
+    let key = |name: &str| format!("{}:{name}", manager.prefix);
 
     let mut redis = Redis::connect(&manager.status_redis_url).await?;
     let time = now().to_string();

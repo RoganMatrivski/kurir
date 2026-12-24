@@ -9,7 +9,9 @@ use crate::{Needs, Step, Tags};
 #[serde(deny_unknown_fields)]
 pub struct NodeConfig {
     /// Shown in logs and status. Doesn't need to be unique.
+    #[serde(default)]
     pub name: String,
+    #[serde(default)]
     pub redis_url: String,
     /// Goes in front of every Redis key.
     #[serde(default = "default_prefix")]
@@ -43,7 +45,7 @@ pub struct NodeConfig {
     pub storage: Option<String>,
 }
 
-fn default_prefix() -> String {
+pub(crate) fn default_prefix() -> String {
     "kurir-ai2".to_owned()
 }
 

@@ -2,7 +2,7 @@ use std::time::Duration;
 
 use anyhow::{Context, bail};
 use kurir_ai2_core::{
-    Net, Notebook, Store, config, data_path, detect_tags, key_path, load_key, registry_from_manager,
+    Notebook, Store, config, detect_tags, key_path, load_key, open_net, registry_from_manager,
 };
 
 const HELP: &str = "\
@@ -12,11 +12,10 @@ usage: kurir-ai2 <command>
   tags      what this machine can do
   status    live workers, and the last 20 runs with the step each one is on
   notebook  on the admin machine: copy the manager's list of nodes into the
-            notebook, and keep doing that until Ctrl-C
+            notebook, and keep doing that until Ctrl-C. Needs the manager's
+            URL in KURIR_AI2_MANAGER
 
 The config file is kurir-ai2.toml, or the one KURIR_AI2_CONFIG points to.
-With KURIR_AI2_MANAGER set to a URL, the config comes from there instead,
-with the last copy as a fallback for when the manager is down.
 The key file is kurir-ai2.key, or the one KURIR_AI2_KEY points to.";
 
 #[tokio::main]
@@ -26,12 +25,16 @@ async fn main() -> anyhow::Result<()> {
     match args[..] {
         ["id"] => println!("{}", load_key(&key_path()).await?.public()),
         ["tags"] => {
-            for tag in detect_tags(&config().await?.tags).0 {
+            let config = config()?;
+            for tag in detect_tags(&config.tags).0 {
                 println!("{tag}");
+            }
+            if config.notebook.is_some() {
+                eprintln!("The registry may add more. `status` shows them all.");
             }
         }
         ["status"] => {
-            let config = config().await?;
+            let config = config()?;
             let store = Store::connect(&config.redis_url, config.prefix).await?;
             let workers = store.live_workers().await?;
             for worker in &workers {
@@ -58,10 +61,7 @@ async fn main() -> anyhow::Result<()> {
 async fn notebook() -> anyhow::Result<()> {
     let url = std::env::var("KURIR_AI2_MANAGER").context("KURIR_AI2_MANAGER isn't set")?;
     let key = load_key(&key_path()).await?;
-    let config = config().await?;
-    let addr = config.listen.parse().context("bad `listen` address")?;
-    let (net, _calls) =
-        Net::start(key.clone(), addr, config.public_relays, &data_path(), []).await?;
+    let (net, _calls) = open_net(&config()?).await?;
     let notebook = Notebook::own(&net).await?;
     println!("Nodes join with this ticket:\n{}", notebook.ticket().await?);
     let mut ticks = tokio::time::interval(Duration::from_secs(5));

@@ -1,16 +1,11 @@
 # Copy to kurir-ai2.toml, or point KURIR_AI2_CONFIG at your copy.
 
-# Shown in logs and status.
-name = "my-pc"
+# ---- Only in this file: passwords, and what a node needs to reach the notebook
 
 redis_url = "redis://127.0.0.1:6379"
 
 # Goes in front of every Redis key.
 prefix = "kurir-ai2"
-
-# Architecture and OS are detected. List the rest here.
-# Allowed in a tag: ASCII letters, digits and : . _ -
-tags = ["gpu:cuda", "tool:ffmpeg"]
 
 # Address and port for file transfers. Give producers a fixed port, or tickets
 # still queued from before a restart point to the wrong one.
@@ -19,9 +14,22 @@ listen = "0.0.0.0:4433"
 # true: reach nodes on other networks through n0's public servers.
 public_relays = false
 
-# The nodes this one talks to. Both sides must list each other. `kurir-ai2 id`
-# prints a node's id.
+# The ticket `kurir-ai2 notebook` prints. With it, everything below can come from
+# the notebook. What's in this file wins.
+# notebook = "doc..."
+
+# Without a notebook: the nodes this one talks to. Both sides must list each
+# other. `kurir-ai2 id` prints a node's id.
 peers = []
+
+# ---- Here or in the notebook
+
+# Shown in logs and status.
+name = "my-pc"
+
+# Architecture and OS are detected. List the rest here.
+# Allowed in a tag: ASCII letters, digits and : . _ -
+tags = ["gpu:cuda", "tool:ffmpeg"]
 
 # Producers: files dropped in <folder>/in become runs.
 folder = "./kurir-files"
