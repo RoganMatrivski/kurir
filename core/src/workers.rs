@@ -55,6 +55,28 @@ impl Store {
         Ok(tries)
     }
 
+    /// What this step returned, if it already ran to the end.
+    pub async fn saved_result<P: DeserializeOwned>(
+        &self,
+        job: &Job<P>,
+    ) -> anyhow::Result<Option<P>> {
+        let json: Option<String> = self.conn().get(self.result_key(job)).await?;
+        Ok(json.map(|j| serde_json::from_str(&j)).transpose()?)
+    }
+
+    pub async fn save_result<P: Serialize>(&self, job: &Job<P>, result: &P) -> anyhow::Result<()> {
+        let json = serde_json::to_string(result)?;
+        let _: () = self
+            .conn()
+            .set_ex(self.result_key(job), json, KEEP_SECS)
+            .await?;
+        Ok(())
+    }
+
+    fn result_key<P>(&self, job: &Job<P>) -> String {
+        self.key(&format!("result:{}.{}", job.root, job.index))
+    }
+
     /// Deletes a lane's jobs that ended a while ago. apalis keeps them forever.
     pub async fn clean_lane<P>(&self, needs: &Needs) -> anyhow::Result<()>
     where

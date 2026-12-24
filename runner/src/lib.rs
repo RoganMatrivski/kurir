@@ -80,6 +80,10 @@ where
         self.lanes.iter()
     }
 
+    /// A step normally runs once per run. It can run again if its worker dies
+    /// after the effect but before returning, so effects must be safe to repeat:
+    /// write to a path made from the run id, don't append.
+    ///
     /// Heavy CPU work belongs in `spawn_blocking`, or it stalls the heartbeat
     /// and other workers take this one for dead.
     pub fn step<F, Fut>(mut self, name: &str, run: F) -> Self
@@ -153,6 +157,12 @@ async fn handle<P>(
 where
     P: Serialize + DeserializeOwned + Clone + Send + Sync + Unpin + 'static,
 {
+    // A redelivered ticket whose step already ran: the last worker died between
+    // finishing the step and telling Redis. Carry on from its result.
+    if let Some(payload) = store.saved_result(&job).await? {
+        return pass_on(&store, &job, payload).await;
+    }
+
     let step = job.current().ok_or_else(|| abort("empty slip"))?;
     let tries = store.count_try(&job).await?;
     if tries > MAX_TRIES {
@@ -176,11 +186,8 @@ where
     .unwrap_or_else(|_| Err(StepError::fatal("the step panicked")));
     match result {
         Ok(payload) => {
-            match job.next(payload) {
-                Some(next) => store.enqueue(next).await?,
-                None => store.set_status(&job, RunState::Finished, None).await?,
-            }
-            Ok(())
+            store.save_result(&job, &payload).await?;
+            pass_on(&store, &job, payload).await
         }
         Err(StepError::Fatal(e)) => {
             let e = format!("{e:#}");
@@ -204,6 +211,18 @@ where
             Err(e.into())
         }
     }
+}
+
+/// Queues the next step, or ends the run. Fine to repeat.
+async fn pass_on<P>(store: &Store, job: &Job<P>, payload: P) -> Result<(), BoxDynError>
+where
+    P: Serialize + DeserializeOwned + Send + Sync + Unpin + 'static,
+{
+    match job.next(payload) {
+        Some(next) => store.enqueue(next).await?,
+        None => store.set_status(job, RunState::Finished, None).await?,
+    }
+    Ok(())
 }
 
 /// An error apalis won't retry.

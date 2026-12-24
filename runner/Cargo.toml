@@ -18,3 +18,6 @@ serde.workspace = true
 tokio.workspace = true
 tracing.workspace = true
 uuid = { workspace = true, features = ["v7"] }
+
+[dev-dependencies]
+redis.workspace = true

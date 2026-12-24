@@ -1866,6 +1866,7 @@ dependencies = [
  "futures",
  "kurir-ai-core",
  "kurir-ai-proto",
+ "redis",
  "serde",
  "tokio",
  "tracing",

@@ -317,3 +317,50 @@ async fn workers_show_up_and_sign_off() {
         .unwrap();
     assert!(store.live_workers().await.unwrap().is_empty());
 }
+
+/// A worker finishes a step, queues the next one, and dies before telling
+/// Redis. Recovery puts the finished ticket back in the queue, as done here.
+#[tokio::test]
+async fn crash_before_ack_repeats_nothing() {
+    let store = store().await;
+    let (tx, mut rx) = mpsc::unbounded_channel();
+    let mut runner = Runner::new(store.clone(), "w", &tags(&[]), []);
+    for name in ["first", "second"] {
+        let tx = tx.clone();
+        runner = runner.step(name, move |p: String| {
+            let tx = tx.clone();
+            async move {
+                tx.send(name.to_owned())?;
+                Ok(p)
+            }
+        });
+    }
+    tokio::spawn(runner.run(std::future::pending()));
+    let slip = vec![step("first"), step("second")];
+    let job = Job::new(Uuid::now_v7(), slip, String::new());
+    store.enqueue(job.clone()).await.unwrap();
+    wait_until(&store, job.root, |s| s.state.is_over()).await;
+
+    let mut lane = store.lane::<String>(&Needs::default());
+    let queue = lane.get_config().active_jobs_list();
+    for index in [0, 1] {
+        let _: () = redis::cmd("RPUSH")
+            .arg(&queue)
+            .arg(format!("{}.{index}", job.root))
+            .query_async(lane.get_connection())
+            .await
+            .unwrap();
+    }
+    // A new job behind them shows when the old tickets are through.
+    let last = Job::new(Uuid::now_v7(), vec![step("second")], String::new());
+    store.enqueue(last.clone()).await.unwrap();
+    wait_until(&store, last.root, |s| s.state.is_over()).await;
+
+    let mut ran = vec![];
+    while let Ok(name) = rx.try_recv() {
+        ran.push(name);
+    }
+    assert_eq!(ran, ["first", "second", "second"]);
+    let status = store.status(job.root).await.unwrap().unwrap();
+    assert_eq!(status.state, RunState::Finished);
+}
