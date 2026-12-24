@@ -23,7 +23,7 @@ use iroh_docs::{
 };
 use kurir_ai2_proto::Registry;
 use tokio::{
-    sync::watch,
+    sync::{Mutex, watch},
     time::{interval, timeout},
 };
 
@@ -53,6 +53,8 @@ struct Copy {
     seeds: Vec<EndpointAddr>,
     gate: Gate,
     registry: watch::Sender<Option<Registry>>,
+    /// One reload at a time, so an older registry can't replace a newer one.
+    reloading: Mutex<()>,
 }
 
 impl Notebook {
@@ -88,6 +90,7 @@ impl Notebook {
             seeds,
             gate: net.gate.clone(),
             registry: watch::Sender::new(None),
+            reloading: Mutex::new(()),
         });
         // Until the first copy arrives, only talk to those who can bring it.
         copy.gate
@@ -152,24 +155,28 @@ impl Copy {
     }
 
     async fn reload(&self) -> anyhow::Result<()> {
-        let Some(hash) = self.newest().await? else {
-            return Ok(());
+        let _guard = self.reloading.lock().await;
+        // The entry comes first, its content a moment later or, if this node
+        // stops in between, much later. Until then the last complete one counts.
+        let complete = format!("registry-{}", self.doc.id());
+        let hash = match self.newest().await? {
+            Some(hash) if self.blobs.has(hash).await? => hash,
+            _ => match self.blobs.tags().get(&complete).await? {
+                Some(tag) => tag.hash,
+                None => return Ok(()),
+            },
         };
-        // The entry comes first, its content a moment later.
-        if !self.blobs.has(hash).await? {
-            return Ok(());
-        }
         let json = self.blobs.get_bytes(hash).await?;
         let new = serde_json::from_slice(&json).context("this version can't read the notebook")?;
         let nodes = ids(&new)?;
-        self.registry.send_if_modified(|registry| {
-            if registry.as_ref() == Some(&new) {
-                return false;
-            }
-            self.gate.set(nodes);
-            *registry = Some(new);
-            true
-        });
+        if self.registry.borrow().as_ref() == Some(&new) {
+            return Ok(());
+        }
+        // On disk before it counts, so a crash can't bring a removed node back.
+        self.blobs.tags().set(&complete, hash).await?;
+        self.blobs.sync_db().await?;
+        self.gate.set(nodes);
+        self.registry.send_replace(Some(new));
         Ok(())
     }
 
@@ -256,7 +263,10 @@ mod tests {
         let keys: [_; N] = std::array::from_fn(|_| SecretKey::generate());
         let ids: Vec<_> = keys.iter().map(SecretKey::public).collect();
         keys.map(|key| {
-            let socket = std::net::UdpSocket::bind("127.0.0.1:0").unwrap();
+            // Its own loopback address, so no other test can take its port while
+            // it's off. macOS only has 127.0.0.1 unless you add more.
+            let [a, b, c, ..] = *key.public().as_bytes();
+            let socket = std::net::UdpSocket::bind(SocketAddr::from(([127, a, b, c], 0))).unwrap();
             Machine {
                 addr: socket.local_addr().unwrap(),
                 data: dir.path().join(key.public().to_string()),
@@ -450,5 +460,36 @@ mod tests {
         b.wait_for(&second).await;
         a.off().await;
         b.off().await;
+    }
+
+    #[tokio::test]
+    async fn an_unfinished_change_leaves_the_old_registry_in_charge() {
+        let dir = TempDir::new().unwrap();
+        let all: [_; 2] = machines(&dir);
+        let admin = all[0].on(None).await;
+        let ticket = admin.notebook.ticket().await.unwrap();
+        let old = registry(&all, "old");
+        admin.notebook.publish(&old).await.unwrap();
+        let a = all[1].on(Some(&ticket)).await;
+        a.wait_for(&old).await;
+
+        // The entry gets through, but nobody has its content.
+        let copy = &admin.notebook.copy;
+        let author = copy.docs.author_default().await.unwrap();
+        let lost = Hash::new("lost");
+        copy.doc.set_hash(author, KEY, lost, 4).await.unwrap();
+        let arrived = async {
+            while a.notebook.copy.newest().await.unwrap() != Some(lost) {
+                tokio::time::sleep(Duration::from_millis(50)).await;
+            }
+        };
+        timeout(Duration::from_secs(20), arrived).await.unwrap();
+        assert_eq!(a.notebook.registry().borrow().as_ref(), Some(&old));
+
+        admin.off().await;
+        a.off().await;
+        let a = all[1].on(Some(&ticket)).await;
+        assert_eq!(a.notebook.registry().borrow().as_ref(), Some(&old));
+        a.off().await;
     }
 }
