@@ -333,11 +333,10 @@ dependencies = [
 
 [[package]]
 name = "kurir-ai2-manager"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "axum",
  "kurir-ai2-proto",
- "serde",
  "serde_json",
  "tokio",
  "tower-service",
@@ -347,7 +346,7 @@ dependencies = [
 
 [[package]]
 name = "kurir-ai2-proto"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "serde",
  "serde_json",

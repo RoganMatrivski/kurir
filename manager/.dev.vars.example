@@ -1,2 +1,2 @@
-# Copy to .dev.vars. One line of JSON, see ManagerConfig in src/lib.rs.
-KURIR_AI2_MANAGER_CONFIG='{"status_redis_url":"redis://viewer:PASSWORD@127.0.0.1:6379"}'
+# Copy to .dev.vars. The read-only Redis login from the README.
+STATUS_REDIS_URL="redis://viewer:PASSWORD@127.0.0.1:6379"

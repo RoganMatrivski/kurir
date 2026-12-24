@@ -3,5 +3,10 @@ main = "build/index.js"
 compatibility_date = "2026-12-01"
 send_metrics = false
 
+# Also needs a secret, STATUS_REDIS_URL. See .dev.vars.example.
+[vars]
+# The `prefix` in the nodes' kurir-ai2.toml.
+PREFIX = "kurir-ai2"
+
 [build]
 command = "worker-build --release"

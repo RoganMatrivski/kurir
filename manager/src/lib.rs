@@ -11,7 +11,6 @@ use axum::{
     routing::get,
 };
 use kurir_ai2_proto::{RunStatus, WorkerInfo, keys};
-use serde::Deserialize;
 use tower_service::Service;
 use uuid::Uuid;
 use worker::{Context, Env, HttpRequest, console_error, event};
@@ -19,21 +18,6 @@ use worker::{Context, Env, HttpRequest, console_error, event};
 use redis::Redis;
 
 const RUNS_SHOWN: &str = "49";
-
-/// Kept as one secret.
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
-struct ManagerConfig {
-    /// A read-only Redis login.
-    status_redis_url: String,
-    /// The `prefix` in the nodes' files.
-    #[serde(default = "default_prefix")]
-    prefix: String,
-}
-
-fn default_prefix() -> String {
-    keys::DEFAULT_PREFIX.to_owned()
-}
 
 type Error = Box<dyn std::error::Error + Send + Sync>;
 
@@ -43,12 +27,12 @@ async fn fetch(req: HttpRequest, env: Env, _ctx: Context) -> worker::Result<Resp
     Ok(app.call(req).await?)
 }
 
-fn load(env: &Env) -> Result<ManagerConfig, Error> {
-    let json = env
-        .secret("KURIR_AI2_MANAGER_CONFIG")
-        .map_err(|e| format!("KURIR_AI2_MANAGER_CONFIG isn't set: {e}"))?
-        .to_string();
-    Ok(serde_json::from_str(&json)?)
+/// A variable or a secret of this Worker.
+fn setting(env: &Env, name: &str) -> Result<String, Error> {
+    let value = env
+        .var(name)
+        .map_err(|e| format!("{name} isn't set: {e}"))?;
+    Ok(value.to_string())
 }
 
 fn now() -> u64 {
@@ -57,11 +41,7 @@ fn now() -> u64 {
 
 #[worker::send]
 async fn dashboard(State(env): State<Env>) -> Response {
-    let read = async {
-        let manager = load(&env)?;
-        read_state(&manager).await
-    };
-    match read.await {
+    match read_state(&env).await {
         Ok((workers, runs)) => (
             [
                 (header::CACHE_CONTROL, "no-store"),
@@ -77,12 +57,11 @@ async fn dashboard(State(env): State<Env>) -> Response {
     }
 }
 
-async fn read_state(
-    manager: &ManagerConfig,
-) -> Result<(Vec<WorkerInfo>, Vec<(Uuid, RunStatus)>), Error> {
-    let key = |name: &str| format!("{}:{name}", manager.prefix);
+async fn read_state(env: &Env) -> Result<(Vec<WorkerInfo>, Vec<(Uuid, RunStatus)>), Error> {
+    let prefix = setting(env, "PREFIX")?;
+    let key = |name: &str| format!("{prefix}:{name}");
 
-    let mut redis = Redis::connect(&manager.status_redis_url).await?;
+    let mut redis = Redis::connect(&setting(env, "STATUS_REDIS_URL")?).await?;
     let time = now().to_string();
     let workers = redis
         .list(&["ZRANGEBYSCORE", &key(keys::WORKERS), &time, "+inf"])
@@ -106,6 +85,6 @@ async fn read_state(
 
 fn broken(e: Error) -> Response {
     console_error!("{e}");
-    let message = "Something is wrong, see the manager's log.";
+    let message = "Something is wrong, see this Worker's log.";
     (StatusCode::INTERNAL_SERVER_ERROR, message).into_response()
 }

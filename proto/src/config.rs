@@ -2,7 +2,7 @@ use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
 
-use crate::{Needs, Step, Tags, keys::DEFAULT_PREFIX};
+use crate::{Needs, Step, Tags};
 
 /// What a node needs to know to start.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -46,7 +46,7 @@ pub struct NodeConfig {
 }
 
 fn default_prefix() -> String {
-    DEFAULT_PREFIX.to_owned()
+    "kurir-ai2".to_owned()
 }
 
 fn default_listen() -> String {

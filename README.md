@@ -7,10 +7,10 @@
 > It continues from `kurir-ai` (branch `dev/ai-written`, tag `ai-v0.1.0`) under a
 > new name, because the two can't work together.
 
-It implements stage A of [docs/ROADMAP.md](docs/ROADMAP.md) (A1 to A13). The
-design is in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md). Commits follow the
-milestones, so `git log --reverse` works as an index: compare one milestone
-without reading ahead.
+It implements stages A and B of [docs/ROADMAP.md](docs/ROADMAP.md) (A1 to A13,
+B1 to B7). The design is in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md). Commits
+follow the milestones, so `git log --reverse` works as an index: compare one
+milestone without reading ahead.
 
 | Folder | What it is |
 |---|---|
@@ -19,7 +19,7 @@ without reading ahead.
 | `runner/` | The worker loop |
 | `producer/` | Watches a folder, serves its files, moves them when their run ends |
 | `cli/` | `kurir-ai2 id`, `tags`, `status` and `notebook` |
-| `manager/` | Dashboard for Cloudflare Workers |
+| `manager/` | Dashboard on Cloudflare Workers. Optional, nothing depends on it |
 | `examples/echo/` | The smallest complete app |
 
 ## Use it as a git dependency
@@ -55,15 +55,19 @@ passwords stay in each node's own file.
    `notebook = "<ticket>"`. The rest comes from the registry: `global` settings,
    then the node's role, then the node itself.
 
-After the first start a node has its own copy, and starts without the admin. The notebook also says who may connect. Remove a node from the
-registry, and within seconds the others hang up on it and refuse it, without a
-restart. Other changes count from a node's next start.
+After the first start a node has its own copy, and starts without the admin. The
+notebook also says who may connect. Remove a node from the registry, and within
+seconds the others hang up on it and refuse it, without a restart. Other changes
+count from a node's next start.
 
 Any running node can bring in a new one. It logs a ticket of its own at start.
 
 The right to write is in the admin machine's data folder, `kurir-ai2-data`, and
-nowhere else. **Back it up.** Without it you need a new notebook, and a new ticket
-on every node.
+nowhere else. **Back it up**, together with `kurir-ai2.key`. Without it you need a
+new notebook, and a new ticket on every node.
+
+To shut a node out for good, remove it from the registry and change the Redis
+password. It keeps the copy of the notebook it already has.
 
 ## The dashboard
 
@@ -79,7 +83,19 @@ ACL SETUSER viewer on >PASSWORD ~kurir-ai2:status:* ~kurir-ai2:runs ~kurir-ai2:w
 ```
 
 **The dashboard has no login.** Before deploying it, put `/` behind Cloudflare
-Access.
+Access. It needs one secret, `STATUS_REDIS_URL`, with that login. If your nodes
+use another `prefix`, change it in `manager/wrangler.toml` too.
+
+## Where stage B differs from the roadmap
+
+- **B3: the admin machine writes the notebook, not the manager.** A Cloudflare
+  Worker only runs while it answers a request, so it can't be an iroh node.
+- **B3: one entry holds the whole registry,** not one entry per machine. A change
+  arrives complete or not at all.
+- **B1 is gone again.** The notebook replaced its cache in B5. The commit is still
+  there to read.
+- **B4 covers every protocol, in both directions** (`core/src/gate.rs`). In stage
+  A only producers checked who was calling.
 
 ## Things the docs left open, or that surprised us
 
@@ -93,7 +109,16 @@ Access.
 - **apalis keeps finished jobs forever.** Workers clear old ones hourly.
 - **`+` can't be in a tag,** since it joins tags in a lane's name. `mem:16g+` in
   the docs would have to be something like `mem:16g-up`.
-- **The manager is 334 KiB gzipped.** The bundle size is no problem.
+- **The dashboard is 270 KiB gzipped.** The bundle size is no problem.
+- **The latest iroh-docs (0.101) needs iroh-blobs 0.103,** not the latest one.
+- **iroh-docs doesn't try again** when a peer was away, and forgets over a restart
+  that an entry still lacks its content. Nodes sync again every 30 s and fetch
+  what's missing themselves (`core/src/notebook.rs`).
+- **iroh-docs and iroh-blobs save on their own schedules,** up to a second apart. A
+  crash in between can keep an entry but lose its content, so nodes remember the
+  last complete registry.
+- **iroh's `Router` closes the file store when it shuts down.** Closing it again is
+  an error.
 
 ## Known limits
 
@@ -102,6 +127,10 @@ Access.
 - A node reads its config once, at start. Only the list of nodes is live.
 - A removed node still knows the Redis password, and keeps taking jobs it can no
   longer get the files for. Stop it, or change the password.
+- A node whose clock is more than 10 minutes behind the admin's refuses its
+  changes. If the admin's clock is set back, it can't publish until the clock is
+  past its last change.
+- Only one machine can write the notebook.
 - `storage` is a folder all workers share, like a network drive. There's no S3.
 - A file still being copied into `in/` is taken once it stops changing for a
   second. For slow copies, write elsewhere and rename it in.
