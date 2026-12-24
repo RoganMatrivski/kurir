@@ -2,6 +2,7 @@
 //! how things are laid out in Redis.
 
 mod config;
+mod manager;
 mod net;
 mod node;
 mod status;

@@ -4,7 +4,7 @@ use anyhow::Context;
 use iroh::{Endpoint, EndpointId};
 use kurir_ai_proto::{NodeConfig, Tags};
 
-use crate::{Store, bind, detect_tags, load_config, load_key};
+use crate::{Store, bind, detect_tags, load_config, load_key, manager::config_from_manager};
 
 /// A started node: its config, plus everything that comes from it.
 pub struct Node {
@@ -18,7 +18,8 @@ pub struct Node {
 impl Node {
     /// Starts from the environment:
     ///
-    /// - `KURIR_AI_CONFIG`: config file, `kurir-ai.toml` by default
+    /// - `KURIR_AI_MANAGER`: manager URL to get the config from
+    /// - `KURIR_AI_CONFIG`: without a manager, the config file, `kurir-ai.toml` by default
     /// - `KURIR_AI_KEY`: this node's secret key, `kurir-ai.key` by default,
     ///   made on the first start
     pub async fn start() -> anyhow::Result<Self> {
@@ -51,7 +52,10 @@ pub fn key_path() -> PathBuf {
 
 /// This node's config, from wherever the environment says.
 pub async fn config() -> anyhow::Result<NodeConfig> {
-    load_config(&env_path("KURIR_AI_CONFIG", "kurir-ai.toml"))
+    match std::env::var("KURIR_AI_MANAGER") {
+        Ok(url) => config_from_manager(&url, &load_key(&key_path()).await?).await,
+        Err(_) => load_config(&env_path("KURIR_AI_CONFIG", "kurir-ai.toml")),
+    }
 }
 
 fn env_path(var: &str, default: &str) -> PathBuf {

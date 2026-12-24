@@ -9,6 +9,7 @@ usage: kurir-ai <command>
   status    live workers, and the last 20 runs with the step each one is on
 
 The config file is kurir-ai.toml, or the one KURIR_AI_CONFIG points to.
+With KURIR_AI_MANAGER set to a URL, the config comes from there instead.
 The key file is kurir-ai.key, or the one KURIR_AI_KEY points to.";
 
 #[tokio::main]

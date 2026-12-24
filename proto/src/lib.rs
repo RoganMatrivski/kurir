@@ -2,6 +2,8 @@
 
 mod config;
 mod job;
+pub mod keys;
+pub mod manager;
 mod status;
 mod tags;
 

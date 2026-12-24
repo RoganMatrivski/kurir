@@ -3,7 +3,7 @@ use std::{
     time::{SystemTime, UNIX_EPOCH},
 };
 
-use kurir_ai_proto::{Job, RunState, RunStatus};
+use kurir_ai_proto::{Job, RunState, RunStatus, keys};
 use redis::{AsyncCommands, Script};
 use uuid::Uuid;
 
@@ -46,8 +46,8 @@ impl Store {
             error,
         };
         let _: u32 = SET_STATUS
-            .key(self.key(&format!("status:{}", job.root)))
-            .key(self.key("runs"))
+            .key(self.key(&keys::status(job.root)))
+            .key(self.key(keys::RUNS))
             .arg(serde_json::to_string(&status)?)
             .arg(job.index)
             .arg(just_queued as u8)
@@ -60,7 +60,7 @@ impl Store {
     }
 
     pub async fn status(&self, root: Uuid) -> anyhow::Result<Option<RunStatus>> {
-        let json: Option<String> = self.conn().get(self.key(&format!("status:{root}"))).await?;
+        let json: Option<String> = self.conn().get(self.key(&keys::status(root))).await?;
         Ok(json.map(|j| serde_json::from_str(&j)).transpose()?)
     }
 
@@ -68,7 +68,7 @@ impl Store {
     pub async fn recent_runs(&self, limit: usize) -> anyhow::Result<Vec<(Uuid, RunStatus)>> {
         let roots: Vec<String> = self
             .conn()
-            .zrevrange(self.key("runs"), 0, limit as isize - 1)
+            .zrevrange(self.key(keys::RUNS), 0, limit as isize - 1)
             .await?;
         let mut runs = Vec::with_capacity(roots.len());
         for root in roots {

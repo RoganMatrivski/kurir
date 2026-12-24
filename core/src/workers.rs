@@ -2,7 +2,7 @@ use std::time::Duration;
 
 use anyhow::Context;
 use apalis_core::backend::Vacuum;
-use kurir_ai_proto::{Job, Needs, WorkerInfo};
+use kurir_ai_proto::{Job, Needs, WorkerInfo, keys};
 use redis::AsyncCommands;
 use serde::{Serialize, de::DeserializeOwned};
 
@@ -16,7 +16,7 @@ impl Store {
     pub async fn announce(&self, worker: &WorkerInfo) -> anyhow::Result<()> {
         let now = unix_now()?;
         let expires = now + self.dead_after().as_secs().max(1);
-        let key = self.key("workers");
+        let key = self.key(keys::WORKERS);
         let _: () = redis::pipe()
             .zadd(&key, serde_json::to_string(worker)?, expires)
             .zrembyscore(&key, "-inf", now)
@@ -28,14 +28,14 @@ impl Store {
     /// Says a worker is going away, instead of letting it expire.
     pub async fn leave(&self, worker: &WorkerInfo) -> anyhow::Result<()> {
         let member = serde_json::to_string(worker)?;
-        let _: () = self.conn().zrem(self.key("workers"), member).await?;
+        let _: () = self.conn().zrem(self.key(keys::WORKERS), member).await?;
         Ok(())
     }
 
     pub async fn live_workers(&self) -> anyhow::Result<Vec<WorkerInfo>> {
         let live: Vec<String> = self
             .conn()
-            .zrangebyscore(self.key("workers"), unix_now()?, "+inf")
+            .zrangebyscore(self.key(keys::WORKERS), unix_now()?, "+inf")
             .await?;
         live.iter()
             .map(|w| serde_json::from_str(w).context("bad worker entry"))
