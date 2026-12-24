@@ -1,8 +1,8 @@
 use std::time::Duration;
 
-use anyhow::{Context, bail};
+use anyhow::bail;
 use kurir_ai2_core::{
-    Notebook, Store, config, detect_tags, key_path, load_key, open_net, registry_from_manager,
+    Notebook, Store, config, detect_tags, env_path, key_path, load_config, load_key, open_net,
 };
 
 const HELP: &str = "\
@@ -11,11 +11,11 @@ usage: kurir-ai2 <command>
   id        this node's id, to list under `peers` on other nodes
   tags      what this machine can do
   status    live workers, and the last 20 runs with the step each one is on
-  notebook  on the admin machine: copy the manager's list of nodes into the
-            notebook, and keep doing that until Ctrl-C. Needs the manager's
-            URL in KURIR_AI2_MANAGER
+  notebook  on the admin machine: publish the registry file to all nodes, now
+            and whenever it changes, until Ctrl-C
 
 The config file is kurir-ai2.toml, or the one KURIR_AI2_CONFIG points to.
+The registry file is kurir-ai2.registry.toml, or KURIR_AI2_REGISTRY.
 The key file is kurir-ai2.key, or the one KURIR_AI2_KEY points to.";
 
 #[tokio::main]
@@ -59,28 +59,28 @@ async fn main() -> anyhow::Result<()> {
 }
 
 async fn notebook() -> anyhow::Result<()> {
-    let url = std::env::var("KURIR_AI2_MANAGER").context("KURIR_AI2_MANAGER isn't set")?;
-    let key = load_key(&key_path()).await?;
+    let path = env_path("KURIR_AI2_REGISTRY", "kurir-ai2.registry.toml");
     let (net, _calls) = open_net(&config()?).await?;
     let notebook = Notebook::own(&net).await?;
     println!("Nodes join with this ticket:\n{}", notebook.ticket().await?);
+    let mut last = String::new();
     let mut ticks = tokio::time::interval(Duration::from_secs(5));
     loop {
         tokio::select! {
             _ = tokio::signal::ctrl_c() => break,
             _ = ticks.tick() => {}
         }
-        // The nodes keep what they have, so a mistake here can wait to be fixed.
-        let published = async {
-            notebook
-                .publish(&registry_from_manager(&url, &key).await?)
-                .await
+        let published = async { notebook.publish(&load_config(&path)?).await };
+        // The nodes keep what they have, so a mistake can wait to be fixed.
+        let outcome = match published.await {
+            Ok(true) => "published".to_owned(),
+            Ok(false) => continue,
+            Err(e) => format!("not published: {e:#}"),
         };
-        match published.await {
-            Ok(true) => println!("published"),
-            Ok(false) => {}
-            Err(e) => eprintln!("not published: {e:#}"),
+        if outcome != last || outcome == "published" {
+            println!("{outcome}");
         }
+        last = outcome;
     }
     net.shutdown().await
 }

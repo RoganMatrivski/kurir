@@ -1,0 +1,34 @@
+# Only on the admin machine. Copy to kurir-ai2.registry.toml, or point
+# KURIR_AI2_REGISTRY at your copy. While `kurir-ai2 notebook` runs, every change
+# you save goes to all nodes. They can all read it, so no passwords here.
+
+# Settings for everyone. See "Here or in the notebook" in kurir-ai2.example.toml.
+[global.slips]
+# Job kind -> steps. A step without needs runs on any worker.
+echo = [
+    { name = "fetch" },
+    { name = "upper", needs = ["gpu:cuda"] },
+    { name = "release" },
+]
+
+# Settings by role. These win over the ones above.
+[roles.producer]
+folder = "./kurir-files"
+
+[roles.worker]
+storage = "./kurir-results"
+
+# Every node, by the id `kurir-ai2 id` prints there. Settings in `config` win
+# over the role's. A node that isn't here, or is removed, is shut out.
+[nodes.ADMIN_ID]
+name = "admin-pc"
+role = "admin"
+
+[nodes.PRODUCER_ID]
+name = "nas"
+role = "producer"
+
+[nodes.WORKER_ID]
+name = "big-gpu"
+role = "worker"
+config = { tags = ["gpu:cuda", "tool:ffmpeg"] }

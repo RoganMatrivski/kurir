@@ -103,6 +103,7 @@ fn config_path() -> PathBuf {
     env_path("KURIR_AI2_CONFIG", "kurir-ai2.toml")
 }
 
-fn env_path(var: &str, default: &str) -> PathBuf {
+/// A path from the environment.
+pub fn env_path(var: &str, default: &str) -> PathBuf {
     std::env::var_os(var).unwrap_or(default.into()).into()
 }

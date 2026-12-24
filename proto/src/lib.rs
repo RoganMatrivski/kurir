@@ -3,7 +3,6 @@
 mod config;
 mod job;
 pub mod keys;
-pub mod manager;
 mod registry;
 mod status;
 mod tags;

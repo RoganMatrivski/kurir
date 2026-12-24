@@ -3,7 +3,6 @@
 
 mod config;
 mod gate;
-mod manager;
 mod net;
 mod node;
 mod notebook;
@@ -13,9 +12,8 @@ mod store;
 mod workers;
 
 pub use config::{detect_tags, load_config};
-pub use manager::registry_from_manager;
 pub use net::{FileTicket, Net, fetch, load_key};
-pub use node::{Node, config, key_path, open_net};
+pub use node::{Node, config, env_path, key_path, open_net};
 pub use notebook::Notebook;
 pub use release::{Call, CallMessage, release};
 pub use store::{MAX_TRIES, Store};

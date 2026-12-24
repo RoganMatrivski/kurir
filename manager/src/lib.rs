@@ -1,36 +1,45 @@
-//! Hands out configs and shows what's going on. Jobs and files never pass
-//! through here, so nodes that are already running don't notice if it's down.
+//! Shows what's going on. It only reads, and nothing depends on it.
 
 mod page;
 mod redis;
 
 use axum::{
-    Json, Router,
+    Router,
     extract::State,
-    http::{HeaderMap, StatusCode, header},
+    http::{StatusCode, header},
     response::{Html, IntoResponse, Response},
     routing::get,
 };
-use kurir_ai2_proto::{
-    RunStatus, WorkerInfo, keys,
-    manager::{ID_HEADER, ManagerConfig, REGISTRY_PATH, Request, SIGNATURE_HEADER, TIME_HEADER},
-};
+use kurir_ai2_proto::{RunStatus, WorkerInfo, keys};
+use serde::Deserialize;
 use tower_service::Service;
 use uuid::Uuid;
-use worker::{Context, Env, HttpRequest, console_error, console_warn, event};
+use worker::{Context, Env, HttpRequest, console_error, event};
 
 use redis::Redis;
 
 const RUNS_SHOWN: &str = "49";
 
+/// Kept as one secret.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ManagerConfig {
+    /// A read-only Redis login.
+    status_redis_url: String,
+    /// The `prefix` in the nodes' files.
+    #[serde(default = "default_prefix")]
+    prefix: String,
+}
+
+fn default_prefix() -> String {
+    keys::DEFAULT_PREFIX.to_owned()
+}
+
 type Error = Box<dyn std::error::Error + Send + Sync>;
 
 #[event(fetch)]
 async fn fetch(req: HttpRequest, env: Env, _ctx: Context) -> worker::Result<Response> {
-    let mut app = Router::new()
-        .route("/", get(dashboard))
-        .route(REGISTRY_PATH, get(registry))
-        .with_state(env);
+    let mut app = Router::new().route("/", get(dashboard)).with_state(env);
     Ok(app.call(req).await?)
 }
 
@@ -44,34 +53,6 @@ fn load(env: &Env) -> Result<ManagerConfig, Error> {
 
 fn now() -> u64 {
     worker::Date::now().as_millis() / 1000
-}
-
-async fn registry(State(env): State<Env>, headers: HeaderMap) -> Response {
-    let manager = match load(&env) {
-        Ok(manager) => manager,
-        Err(e) => return broken(e),
-    };
-    let text = |name: &str| {
-        headers
-            .get(name)
-            .and_then(|v| v.to_str().ok())
-            .unwrap_or("")
-    };
-    let request = Request {
-        host: text(header::HOST.as_str()),
-        path: REGISTRY_PATH,
-        id: text(ID_HEADER),
-        time: text(TIME_HEADER).parse().unwrap_or(0),
-        signature: text(SIGNATURE_HEADER),
-    };
-    match manager.registry_for(&request, now()) {
-        Ok(registry) => ([(header::CACHE_CONTROL, "no-store")], Json(registry)).into_response(),
-        Err(why) => {
-            // The caller learns nothing about which check failed.
-            console_warn!("refused {:?}: {why}", request.id);
-            StatusCode::UNAUTHORIZED.into_response()
-        }
-    }
 }
 
 #[worker::send]

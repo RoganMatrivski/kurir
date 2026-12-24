@@ -15,7 +15,7 @@ listen = "0.0.0.0:4433"
 public_relays = false
 
 # The ticket `kurir-ai2 notebook` prints. With it, everything below can come from
-# the notebook. What's in this file wins.
+# the notebook, see kurir-ai2.registry.example.toml. What's in this file wins.
 # notebook = "doc..."
 
 # Without a notebook: the nodes this one talks to. Both sides must list each

@@ -30,7 +30,7 @@ pub fn detect_tags(configured: &Tags) -> Tags {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use kurir_ai2_proto::NodeConfig;
+    use kurir_ai2_proto::{NodeConfig, Registry};
 
     #[test]
     fn detected_tags_join_the_configured_ones() {
@@ -49,8 +49,14 @@ mod tests {
     }
 
     #[test]
-    fn the_example_config_is_valid() {
+    fn the_example_files_are_valid() {
         let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../kurir-ai2.example.toml");
         load_config::<NodeConfig>(Path::new(path)).unwrap();
+        let path = concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../kurir-ai2.registry.example.toml"
+        );
+        let registry: Registry = load_config(Path::new(path)).unwrap();
+        registry.check().unwrap();
     }
 }

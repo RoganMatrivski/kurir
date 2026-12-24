@@ -14,12 +14,12 @@ without reading ahead.
 
 | Folder | What it is |
 |---|---|
-| `proto/` | Jobs, tags, status, config, request signing. No I/O, also builds to wasm |
-| `core/` | Everything that touches Redis, iroh, the notebook or the manager |
+| `proto/` | Jobs, tags, status, config, registry. No I/O, also builds to wasm |
+| `core/` | Everything that touches Redis, iroh or the notebook |
 | `runner/` | The worker loop |
 | `producer/` | Watches a folder, serves its files, moves them when their run ends |
 | `cli/` | `kurir-ai2 id`, `tags`, `status` and `notebook` |
-| `manager/` | Registry and dashboard for Cloudflare Workers |
+| `manager/` | Dashboard for Cloudflare Workers |
 | `examples/echo/` | The smallest complete app |
 
 ## Use it as a git dependency
@@ -47,22 +47,30 @@ list of nodes and their settings. It publishes them in a notebook: an iroh-docs
 document that every node keeps a copy of. Every node can read all of it, so
 passwords stay in each node's own file.
 
-1. Give the manager the registry: copy `manager/.dev.vars.example` to
-   `manager/.dev.vars`, fill it in, then `npm install` and `npm run dev` in
-   `manager/`. It needs `worker-build` 0.8 (`cargo install worker-build@0.8.7`).
-   The admin machine needs the role `admin`.
-2. On the admin machine, set a fixed `listen` port in `kurir-ai2.toml`, and run
-   `KURIR_AI2_MANAGER=<url> kurir-ai2 notebook`. It prints a ticket.
+1. On the admin machine, copy `kurir-ai2.registry.example.toml` to
+   `kurir-ai2.registry.toml` and fill it in. The admin machine goes in there too.
+2. Set a fixed `listen` port in its `kurir-ai2.toml`, and run
+   `kurir-ai2 notebook`. It prints a ticket, and publishes every change you save.
 3. A node's own file then only needs `redis_url`, `listen` and
    `notebook = "<ticket>"`. The rest comes from the registry: `global` settings,
    then the node's role, then the node itself.
 
-After the first start a node has its own copy, and starts without the admin or
-the manager. The notebook also says who may connect. Remove a node from the
+After the first start a node has its own copy, and starts without the admin. The notebook also says who may connect. Remove a node from the
 registry, and within seconds the others hang up on it and refuse it, without a
-restart.
+restart. Other changes count from a node's next start.
 
-### The dashboard
+Any running node can bring in a new one. It logs a ticket of its own at start.
+
+The right to write is in the admin machine's data folder, `kurir-ai2-data`, and
+nowhere else. **Back it up.** Without it you need a new notebook, and a new ticket
+on every node.
+
+## The dashboard
+
+`manager/` is a web page that shows workers and runs. To run it on your machine,
+copy `manager/.dev.vars.example` to `manager/.dev.vars`, fill it in, then
+`npm install` and `npm run dev` in `manager/`. It needs `worker-build` 0.8
+(`cargo install worker-build@0.8.7`).
 
 Give the dashboard a Redis login that can only read what it shows:
 
@@ -71,8 +79,7 @@ ACL SETUSER viewer on >PASSWORD ~kurir-ai2:status:* ~kurir-ai2:runs ~kurir-ai2:w
 ```
 
 **The dashboard has no login.** Before deploying it, put `/` behind Cloudflare
-Access. Leave `/registry` out of that: the admin machine proves itself with its
-key.
+Access.
 
 ## Things the docs left open, or that surprised us
 

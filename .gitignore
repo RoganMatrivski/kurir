@@ -17,6 +17,7 @@ target/
 
 # Local config, may hold credentials
 /kurir-ai2.toml
+/kurir-ai2.registry.toml
 *.key
 /kurir-ai2-data/
 /manager/.dev.vars

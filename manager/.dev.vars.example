@@ -1,3 +1,2 @@
-# Copy to .dev.vars. One line of JSON, see ManagerConfig in proto/src/manager.rs.
-# The keys under "nodes" come from `kurir-ai2 id`.
-KURIR_AI2_MANAGER_CONFIG='{"registry":{"global":{"slips":{"echo":[{"name":"fetch"},{"name":"upper"},{"name":"release"}]}},"roles":{"producer":{"folder":"./kurir-files"},"worker":{"storage":"./kurir-results"}},"nodes":{"NODE_ID":{"name":"my-pc","role":"producer"},"ADMIN_ID":{"name":"admin-pc","role":"admin"}}},"status_redis_url":"redis://viewer:PASSWORD@127.0.0.1:6379"}'
+# Copy to .dev.vars. One line of JSON, see ManagerConfig in src/lib.rs.
+KURIR_AI2_MANAGER_CONFIG='{"status_redis_url":"redis://viewer:PASSWORD@127.0.0.1:6379"}'

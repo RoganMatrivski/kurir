@@ -2002,7 +2002,6 @@ dependencies = [
  "apalis-redis",
  "bao-tree",
  "futures",
- "hex",
  "iroh",
  "iroh-blobs",
  "iroh-docs",
@@ -2011,7 +2010,6 @@ dependencies = [
  "irpc-iroh",
  "kurir-ai2-proto",
  "redis",
- "reqwest",
  "serde",
  "serde_json",
  "tempfile",
@@ -2052,8 +2050,6 @@ dependencies = [
 name = "kurir-ai2-proto"
 version = "0.1.0"
 dependencies = [
- "ed25519-dalek",
- "hex",
  "serde",
  "serde_json",
  "thiserror 2.0.24",
@@ -3117,8 +3113,6 @@ dependencies = [
  "rustls",
  "rustls-pki-types",
  "rustls-platform-verifier",
- "serde",
- "serde_json",
  "sync_wrapper",
  "tokio",
  "tokio-rustls",
