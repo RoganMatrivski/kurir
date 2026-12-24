@@ -1,0 +1,21 @@
+[package]
+name = "kurir-ai-runner"
+description = "AI-written reference for kurir: the worker loop"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+anyhow.workspace = true
+apalis.workspace = true
+futures.workspace = true
+kurir-ai-core.workspace = true
+kurir-ai-proto.workspace = true
+serde.workspace = true
+uuid = { workspace = true, features = ["v7"] }
+
+[dev-dependencies]
+tokio.workspace = true
