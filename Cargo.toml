@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["proto", "core", "runner", "producer", "cli", "examples/echo"]
+members = ["proto", "core", "runner", "producer", "cli", "ffi", "examples/echo"]
 # Only builds for Cloudflare Workers, with its own lock file.
 exclude = ["manager"]
 
@@ -41,3 +41,7 @@ toml = "1"
 tracing = "0.1"
 tracing-subscriber = "0.3"
 uuid = { version = "1", features = ["serde"] }
+
+# Keeps the Python wheels small.
+[profile.release]
+strip = true

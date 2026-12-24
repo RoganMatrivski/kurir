@@ -22,6 +22,10 @@ target/
 /kurir-ai2-data/
 /manager/.dev.vars
 
+# Python wheels
+/ffi/dist/
+__pycache__/
+
 # Manager build output
 /manager/build/
 /manager/node_modules/

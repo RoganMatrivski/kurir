@@ -1,0 +1,7 @@
+[package]
+name = "kurir_ai2"
+crate = "kurir_ai2_ffi"
+
+[targets.python]
+enabled = true
+module_name = "kurir_ai2"

@@ -22,6 +22,7 @@ milestone without reading ahead.
 | `runner/` | The worker loop |
 | `producer/` | Watches a folder, serves its files, moves them when their run ends |
 | `cli/` | `kurir-ai2 id`, `tags`, `status` and `notebook` |
+| `ffi/` | Lets Python run the steps, through [BoltFFI](https://www.boltffi.dev) |
 | `manager/` | Dashboard on Cloudflare Workers. Optional, nothing depends on it |
 | `examples/echo/` | The smallest complete app |
 
@@ -30,6 +31,59 @@ milestone without reading ahead.
 ```toml
 kurir-ai2-runner = { git = "https://github.com/RoganMatrivski/kurir", tag = "ai-v0.2.0-alpha.1" }
 ```
+
+## Use it from Python
+
+Python can run the steps of a worker. There's a wheel for Python 3.12 and 3.14, on
+Windows x64, Linux x64 and Linux ARM64. It has everything inside, so no Rust is
+needed. Pick the file for your machine from the
+[release](https://github.com/RoganMatrivski/kurir/releases), and install it by its
+link. It isn't published on PyPI, so `pip install kurir-ai2` could get you someone
+else's package.
+
+```sh
+pip install https://github.com/RoganMatrivski/kurir/releases/download/ai-v0.2.0-alpha.1/kurir_ai2-0.2.0a1-cp314-cp314-win_amd64.whl
+```
+
+```python
+import asyncio
+from pathlib import Path
+
+import kurir_ai2
+
+
+class Steps:
+    def run(self, step, file):
+        folder = Path(file.folder)
+        data = (folder / "input").read_bytes()
+        if not data:
+            return False, kurir_ai2.StepError(message="the file is empty", retry=False)
+        (folder / "output").write_bytes(data.upper())
+        return True, None
+
+
+worker = kurir_ai2.Worker(["upper"], Steps())
+try:
+    asyncio.run(worker.wait())
+except KeyboardInterrupt:
+    pass
+finally:
+    worker.stop()
+    asyncio.run(worker.wait())
+```
+
+It's a node like any other: it reads `kurir-ai2.toml`, has a key, and can use the
+notebook. The steps `fetch` and `release` are built in.
+
+- `run` returns `True, None` when the step is done, or `False` and a `StepError`.
+  With `retry=True`, or after an exception, the step is tried again, up to 5 times.
+- `file` has the run's `id`, its `folder`, and the file's `name`. The name comes
+  from another machine, so only show it, and never use it in a path.
+- `run` can be called from several threads at once, and must be a plain `def`.
+- Always `stop()` and `wait()` before the program ends, so the step in hand can
+  finish.
+
+These wheels don't load on Alpine Linux.
 
 ## Try it
 
@@ -122,6 +176,11 @@ use another `prefix`, change it in `manager/wrangler.toml` too.
   last complete registry.
 - **iroh's `Router` closes the file store when it shuts down.** Closing it again is
   an error.
+- **BoltFFI keeps Python's lock (the GIL) during every call into Rust.** A call that
+  waits for a Python step would hang forever, so only `async` ones wait
+  (`ffi/src/lib.rs`).
+- **BoltFFI needs `rlib` in `crate-type`.** With only `cdylib` it finds nothing to
+  export.
 
 ## Known limits
 
@@ -134,6 +193,7 @@ use another `prefix`, change it in `manager/wrangler.toml` too.
   changes. If the admin's clock is set back, it can't publish until the clock is
   past its last change.
 - Only one machine can write the notebook.
+- Python can only run steps. Sending files in needs a Rust producer.
 - `storage` is a folder all workers share, like a network drive. There's no S3.
 - A file still being copied into `in/` is taken once it stops changing for a
   second. For slow copies, write elsewhere and rename it in.
@@ -145,4 +205,14 @@ Tests need a Redis they can write to, and never pick one on their own.
 ```sh
 docker run -d --rm --name kurir-ai2-test-redis -p 127.0.0.1:56379:6379 redis:8-alpine
 KURIR_AI2_TEST_REDIS=redis://127.0.0.1:56379 cargo test --workspace
+```
+
+For the Python side, build a wheel with [BoltFFI](https://www.boltffi.dev) 0.32.1,
+install it, and run its test:
+
+```sh
+cd ffi && boltffi pack python --release && cd ..
+pip install ffi/dist/python/wheelhouse/*.whl
+cargo build -p kurir-ai2-echo -p kurir-ai2-cli
+KURIR_AI2_TEST_REDIS=redis://127.0.0.1:56379 python ffi/tests/test_worker.py
 ```
