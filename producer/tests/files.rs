@@ -6,7 +6,7 @@ use iroh::{Endpoint, EndpointId, SecretKey};
 use kurir_ai_core::{FileTicket, Store, bind, fetch, release};
 use kurir_ai_producer::Producer;
 use kurir_ai_proto::{Step, Tags};
-use kurir_ai_runner::Runner;
+use kurir_ai_runner::{Runner, StepError};
 use tempfile::TempDir;
 use tokio::sync::Notify;
 use uuid::Uuid;
@@ -44,7 +44,8 @@ async fn start_producer(store: &Store, folder: &Path, steps: &[&str], allowed: E
         [allowed],
     )
     .await
-    .unwrap();
+    .unwrap()
+    .revive_after(Duration::ZERO);
     tokio::spawn(producer.run(std::future::pending()));
 }
 
@@ -157,4 +158,56 @@ async fn unknown_nodes_are_refused() {
     std::fs::write(dir.path().join("in/secret.txt"), "secret").unwrap();
     let result = tokio::time::timeout(Duration::from_secs(20), rx.recv()).await;
     assert_eq!(result.unwrap(), Some((false, false, false)));
+}
+
+#[tokio::test]
+async fn bad_file_ends_up_in_failed() {
+    let (store, dir) = (store().await, TempDir::new().unwrap());
+    start_producer(&store, dir.path(), &["read"], endpoint().await.id()).await;
+    let runner = Runner::new(store, "w", &Tags::default(), [])
+        .step("read", |_: FileTicket| async {
+            Err(StepError::fatal("not an image"))
+        });
+    tokio::spawn(runner.run(std::future::pending()));
+
+    std::fs::write(dir.path().join("in/bad.jpg"), "?").unwrap();
+    let failed = dir.path().join("failed");
+    for _ in 0..300 {
+        let mut names = files_in(&failed);
+        names.sort();
+        if names == ["bad.jpg", "kurir-error.txt"] {
+            return;
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    panic!("the file never reached failed/");
+}
+
+/// The first run dies, so the file gets a second run, which works.
+#[tokio::test]
+async fn dead_run_gets_a_new_one() {
+    let (store, dir) = (store().await, TempDir::new().unwrap());
+    start_producer(&store, dir.path(), &["flaky"], endpoint().await.id()).await;
+    let first = Arc::new(std::sync::OnceLock::new());
+    let runner =
+        Runner::new(store, "w", &Tags::default(), []).step("flaky", move |t: FileTicket| {
+            let first = *first.get_or_init(|| t.root);
+            async move {
+                if t.root == first {
+                    return Err(anyhow::anyhow!("still down").into());
+                }
+                Ok(t)
+            }
+        });
+    tokio::spawn(runner.run(std::future::pending()));
+
+    std::fs::write(dir.path().join("in/a.txt"), "a").unwrap();
+    // Five tries with growing pauses come first, so allow for more time.
+    for _ in 0..3 {
+        if !files_in(&dir.path().join("done")).is_empty() {
+            break;
+        }
+        tokio::time::sleep(Duration::from_secs(5)).await;
+    }
+    wait_for_name(&dir.path().join("done"), "a.txt").await;
 }

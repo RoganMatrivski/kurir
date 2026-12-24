@@ -13,6 +13,7 @@ publish = false
 [workspace.dependencies]
 anyhow = "1"
 apalis = { version = "1.5", default-features = false, features = ["limit", "tracing"] }
+apalis-core = { version = "1.5", default-features = false }
 apalis-redis = "1.5"
 bao-tree = { version = "0.17", default-features = false }
 futures = "0.3"

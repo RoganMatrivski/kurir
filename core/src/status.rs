@@ -10,7 +10,11 @@ use uuid::Uuid;
 use crate::Store;
 
 /// How long finished runs stay visible.
-const KEEP_SECS: u64 = 7 * 24 * 60 * 60;
+pub(crate) const KEEP_SECS: u64 = 7 * 24 * 60 * 60;
+
+pub(crate) fn unix_now() -> anyhow::Result<u64> {
+    Ok(SystemTime::now().duration_since(UNIX_EPOCH)?.as_secs())
+}
 
 static SET_STATUS: LazyLock<Script> =
     LazyLock::new(|| Script::new(include_str!("../lua/set_status.lua")));
@@ -41,7 +45,6 @@ impl Store {
             needs: step.map(|s| s.needs.clone()).unwrap_or_default(),
             error,
         };
-        let now = SystemTime::now().duration_since(UNIX_EPOCH)?.as_secs();
         let _: u32 = SET_STATUS
             .key(self.key(&format!("status:{}", job.root)))
             .key(self.key("runs"))
@@ -49,7 +52,7 @@ impl Store {
             .arg(job.index)
             .arg(just_queued as u8)
             .arg(job.root.to_string())
-            .arg(now)
+            .arg(unix_now()?)
             .arg(KEEP_SECS)
             .invoke_async(&mut self.conn())
             .await?;

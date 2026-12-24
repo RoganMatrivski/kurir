@@ -2,17 +2,19 @@
 
 use std::{
     collections::{BTreeSet, HashMap},
+    convert::Infallible,
     fmt::Display,
     future::Future,
     panic::AssertUnwindSafe,
     sync::Arc,
+    time::{Duration, Instant},
 };
 
 use anyhow::Context;
 use apalis::prelude::*;
 use futures::{FutureExt, future::BoxFuture};
-use kurir_ai_core::Store;
-use kurir_ai_proto::{Job, Needs, RunState, Tags};
+use kurir_ai_core::{MAX_TRIES, Store};
+use kurir_ai_proto::{Job, Needs, RunState, Tags, WorkerInfo};
 use serde::{Serialize, de::DeserializeOwned};
 use uuid::Uuid;
 
@@ -38,12 +40,14 @@ impl<E: Into<anyhow::Error>> From<E> for StepError {
     }
 }
 
+const CLEAN_EVERY: Duration = Duration::from_secs(60 * 60);
+
 type StepFn<P> = Arc<dyn Fn(P) -> BoxFuture<'static, Result<P, StepError>> + Send + Sync>;
 
 /// Runs steps. Steps only see `payload -> payload`, never Redis.
 pub struct Runner<P> {
     store: Store,
-    name: String,
+    info: WorkerInfo,
     lanes: BTreeSet<Needs>,
     steps: HashMap<String, StepFn<P>>,
 }
@@ -63,7 +67,10 @@ where
         let covered = needs.into_iter().filter(|n| n.satisfied_by(tags)).cloned();
         Self {
             store,
-            name: name.to_string(),
+            info: WorkerInfo {
+                name: format!("{name}-{}", Uuid::now_v7()),
+                tags: tags.clone(),
+            },
             lanes: covered.chain([Needs::default()]).collect(),
             steps: HashMap::new(),
         }
@@ -92,9 +99,10 @@ where
         shutdown: impl Future<Output = ()> + Send + 'static,
     ) -> anyhow::Result<()> {
         let steps = Arc::new(self.steps);
+        let upkeep = upkeep::<P>(self.store.clone(), self.info.clone(), self.lanes.clone());
         let mut monitor = Monitor::new().should_restart(|_, _| true);
         for needs in self.lanes {
-            let (store, name, steps) = (self.store.clone(), self.name.clone(), steps.clone());
+            let (store, name, steps) = (self.store.clone(), self.info.name.clone(), steps.clone());
             monitor = monitor.register(move |_restarts| {
                 let (steps, handler_store) = (steps.clone(), store.clone());
                 // A new name every start: apalis refuses one it still thinks is alive.
@@ -104,10 +112,36 @@ where
                     .build(move |job: Job<P>| handle(handler_store.clone(), steps.clone(), job))
             });
         }
-        monitor
-            .run_with_signal(shutdown.map(Ok))
-            .await
-            .context("worker stopped")
+        let result = tokio::select! {
+            result = monitor.run_with_signal(shutdown.map(Ok)) => result,
+            never = upkeep => match never {},
+        };
+        if let Err(e) = self.store.leave(&self.info).await {
+            tracing::warn!("can't sign off, this worker will look alive for a bit: {e:#}");
+        }
+        result.context("worker stopped")
+    }
+}
+
+/// Keeps telling the others this worker is alive, and clears out old jobs.
+async fn upkeep<P>(store: Store, info: WorkerInfo, lanes: BTreeSet<Needs>) -> Infallible
+where
+    P: Serialize + DeserializeOwned + Send + Sync + Unpin + 'static,
+{
+    let mut cleaned: Option<Instant> = None;
+    loop {
+        if let Err(e) = store.announce(&info).await {
+            tracing::warn!("can't tell Redis this worker is alive: {e:#}");
+        }
+        if cleaned.is_none_or(|at| at.elapsed() > CLEAN_EVERY) {
+            cleaned = Some(Instant::now());
+            for needs in &lanes {
+                if let Err(e) = store.clean_lane::<P>(needs).await {
+                    tracing::warn!("can't clear old jobs from {}: {e:#}", needs.lane());
+                }
+            }
+        }
+        tokio::time::sleep(store.dead_after() / 3).await;
     }
 }
 
@@ -120,6 +154,15 @@ where
     P: Serialize + DeserializeOwned + Clone + Send + Sync + Unpin + 'static,
 {
     let step = job.current().ok_or_else(|| abort("empty slip"))?;
+    let tries = store.count_try(&job).await?;
+    if tries > MAX_TRIES {
+        // Every earlier try took the worker down with it.
+        let e = format!("gave up after {MAX_TRIES} tries that never finished");
+        store
+            .set_status(&job, RunState::Dead, Some(e.clone()))
+            .await?;
+        return Err(abort(e));
+    }
     store.set_status(&job, RunState::Running, None).await?;
     // A panic is a bug in the step, so trying again won't help.
     let result = AssertUnwindSafe(async {
@@ -143,6 +186,13 @@ where
             let e = format!("{e:#}");
             store
                 .set_status(&job, RunState::Fatal, Some(e.clone()))
+                .await?;
+            Err(abort(e))
+        }
+        Err(StepError::Retry(e)) if tries == MAX_TRIES => {
+            let e = format!("{e:#}");
+            store
+                .set_status(&job, RunState::Dead, Some(e.clone()))
                 .await?;
             Err(abort(e))
         }

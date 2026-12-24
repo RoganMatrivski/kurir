@@ -7,5 +7,5 @@ mod tags;
 
 pub use config::NodeConfig;
 pub use job::{Job, Step};
-pub use status::{RunState, RunStatus};
+pub use status::{RunState, RunStatus, WorkerInfo};
 pub use tags::{Needs, Tag, TagError, Tags};

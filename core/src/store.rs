@@ -39,6 +39,11 @@ impl Store {
         self
     }
 
+    /// How long a silent worker counts as alive.
+    pub fn dead_after(&self) -> Duration {
+        self.dead_after
+    }
+
     pub(crate) fn conn(&self) -> ConnectionManager {
         self.conn.clone()
     }
@@ -79,7 +84,8 @@ impl Store {
         let id = format!("{}.{}", job.root, job.index);
         let task = TaskBuilder::new(job)
             .task_id(id.into())
-            .max_attempts(MAX_TRIES as usize)
+            // The runner counts tries itself (see `count_try`), so apalis never gives up first.
+            .max_attempts(1_000_000)
             .build();
         lane.push_task(task).await.context("can't queue the job")
     }

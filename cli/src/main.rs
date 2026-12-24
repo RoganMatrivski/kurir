@@ -7,7 +7,7 @@ const HELP: &str = "\
 usage: kurir-ai <command>
 
   tags      what this machine can do
-  status    the last 20 runs and the step each one is on
+  status    live workers, and the last 20 runs with the step each one is on
 
 The config file is kurir-ai.toml, or the one KURIR_AI_CONFIG points to.";
 
@@ -28,8 +28,17 @@ async fn main() -> anyhow::Result<()> {
         ["status"] => {
             let config = config()?;
             let store = Store::connect(&config.redis_url, config.prefix).await?;
+            let workers = store.live_workers().await?;
+            for worker in &workers {
+                let tags: Vec<_> = worker.tags.0.iter().map(|t| t.to_string()).collect();
+                println!("worker {}  {}", worker.name, tags.join(" "));
+            }
             for (root, run) in store.recent_runs(20).await? {
-                let state = format!("{:?}", run.state).to_lowercase();
+                let state = if run.is_stuck(&workers) {
+                    format!("stuck: no live worker for {}", run.needs.lane())
+                } else {
+                    format!("{:?}", run.state).to_lowercase()
+                };
                 let error = run.error.map(|e| format!("  {e}")).unwrap_or_default();
                 println!("{root}  {state:<8}  {}{error}", run.step);
             }

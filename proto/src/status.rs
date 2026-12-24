@@ -1,6 +1,6 @@
 use serde::{Deserialize, Serialize};
 
-use crate::Needs;
+use crate::{Needs, Tags};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -33,6 +33,20 @@ pub struct RunStatus {
     pub error: Option<String>,
 }
 
+impl RunStatus {
+    /// Waiting for a worker that isn't there.
+    pub fn is_stuck(&self, live: &[WorkerInfo]) -> bool {
+        !self.state.is_over() && !live.iter().any(|w| self.needs.satisfied_by(&w.tags))
+    }
+}
+
+/// A worker that's alive.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct WorkerInfo {
+    pub name: String,
+    pub tags: Tags,
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -55,5 +69,26 @@ mod tests {
             serde_json::from_value::<RunStatus>(expected).unwrap(),
             status
         );
+    }
+
+    #[test]
+    fn stuck_means_no_live_worker_covers_the_needs() {
+        let gpu: crate::Tag = "gpu:cuda".parse().unwrap();
+        let mut status = RunStatus {
+            state: RunState::Queued,
+            step: "ocr".into(),
+            index: 0,
+            needs: Needs([gpu.clone()].into()),
+            error: None,
+        };
+        let worker = |tags: Tags| WorkerInfo {
+            name: "w".into(),
+            tags,
+        };
+        assert!(status.is_stuck(&[]));
+        assert!(status.is_stuck(&[worker(Tags::default())]));
+        assert!(!status.is_stuck(&[worker(Tags([gpu].into()))]));
+        status.state = RunState::Dead;
+        assert!(!status.is_stuck(&[]));
     }
 }

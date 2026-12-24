@@ -7,6 +7,7 @@
 //! in/             drop files here
 //! work/<root>/    has a run in progress
 //! done/<root>/    finished and released
+//! failed/<root>/  bad input, with the reason in kurir-error.txt
 //! blobs/          copies being served to workers
 //! ```
 
@@ -17,7 +18,7 @@ use std::{
     collections::{HashMap, HashSet},
     path::{Path, PathBuf},
     sync::Arc,
-    time::{Duration, SystemTime},
+    time::{Duration, Instant, SystemTime},
 };
 
 use anyhow::Context;
@@ -40,6 +41,9 @@ use release::{Release, finish};
 /// How often the folder is checked.
 const SCAN_EVERY: Duration = Duration::from_secs(1);
 
+/// How long a dead run rests before its file gets a new one.
+const REVIVE_AFTER: Duration = Duration::from_secs(10 * 60);
+
 pub struct Producer {
     store: Store,
     router: Router,
@@ -50,6 +54,9 @@ pub struct Producer {
     seen: HashMap<PathBuf, (u64, SystemTime)>,
     /// Runs queued since this process started.
     queued: HashSet<Uuid>,
+    /// Dead runs, and when this process first noticed.
+    dead: HashMap<Uuid, Instant>,
+    revive_after: Duration,
 }
 
 impl Producer {
@@ -61,7 +68,7 @@ impl Producer {
         slip: Vec<Step>,
         allowed: impl IntoIterator<Item = EndpointId>,
     ) -> anyhow::Result<Self> {
-        for dir in ["in", "work", "done"] {
+        for dir in ["in", "work", "done", "failed"] {
             let dir = folder.join(dir);
             fs::create_dir_all(&dir)
                 .await
@@ -105,7 +112,15 @@ impl Producer {
             slip,
             seen: HashMap::new(),
             queued: HashSet::new(),
+            dead: HashMap::new(),
+            revive_after: REVIVE_AFTER,
         })
+    }
+
+    /// Changes how long a dead run rests before it's tried again.
+    pub fn revive_after(mut self, rest: Duration) -> Self {
+        self.revive_after = rest;
+        self
     }
 
     /// Works until `shutdown` resolves.
@@ -186,10 +201,28 @@ impl Producer {
             self.enqueue(root, dir).await?;
             self.queued.insert(root);
         }
-        let state = self.store.status(root).await?.map(|s| s.state);
-        // Usually released already. This covers slips without that step.
-        if state == Some(RunState::Finished) {
-            finish(&self.folder, root, "done").await?;
+        let Some(status) = self.store.status(root).await? else {
+            return Ok(());
+        };
+        match status.state {
+            RunState::Queued | RunState::Running => {}
+            // Usually released already. This covers slips without that step.
+            RunState::Finished => finish(&self.folder, root, "done").await?,
+            RunState::Fatal => {
+                finish(&self.folder, root, "failed").await?;
+                let dir = self.folder.join("failed").join(root.to_string());
+                let reason = status.error.unwrap_or_default();
+                fs::write(dir.join("kurir-error.txt"), reason).await?;
+            }
+            RunState::Dead => {
+                let since = *self.dead.entry(root).or_insert_with(Instant::now);
+                if since.elapsed() >= self.revive_after {
+                    // A new run id, since the old one is used up. The next scan queues it.
+                    let new = self.folder.join("work").join(Uuid::now_v7().to_string());
+                    fs::rename(dir, new).await?;
+                    self.dead.remove(&root);
+                }
+            }
         }
         Ok(())
     }

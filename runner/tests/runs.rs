@@ -2,7 +2,7 @@
 
 use std::{sync::Arc, time::Duration};
 
-use kurir_ai_core::Store;
+use kurir_ai_core::{MAX_TRIES, Store};
 use kurir_ai_proto::{Job, Needs, RunState, RunStatus, Step, Tags};
 use kurir_ai_runner::{Runner, StepError};
 use tokio::{
@@ -206,4 +206,114 @@ async fn bad_input_and_panics_are_fatal() {
         assert_eq!(status.state, RunState::Fatal, "{name}");
         assert_eq!(status.error.as_deref(), Some(error));
     }
+}
+
+#[tokio::test]
+async fn failing_step_is_retried_then_dead() {
+    let store = store().await;
+    let (tx, mut rx) = mpsc::unbounded_channel();
+    let runner = Runner::new(store.clone(), "w", &tags(&[]), []).step("down", move |_: String| {
+        let tx = tx.clone();
+        async move {
+            tx.send(())?;
+            Err(anyhow::anyhow!("peer offline").into())
+        }
+    });
+    tokio::spawn(runner.run(std::future::pending()));
+
+    let job = Job::new(Uuid::now_v7(), vec![step("down")], String::new());
+    store.enqueue(job.clone()).await.unwrap();
+    let status = wait_until(&store, job.root, |s| s.state.is_over()).await;
+    assert_eq!(status.state, RunState::Dead);
+    assert_eq!(status.error.as_deref(), Some("peer offline"));
+    let mut tries = 0;
+    while rx.try_recv().is_ok() {
+        tries += 1;
+    }
+    assert_eq!(tries, MAX_TRIES);
+}
+
+/// The first worker dies mid-step. The second one takes the job over.
+#[tokio::test]
+async fn killed_worker_loses_its_job_to_another() {
+    let store = store().await;
+    let (tx, mut rx) = mpsc::unbounded_channel();
+    let hang = Runner::new(store.clone(), "dies", &tags(&[]), []).step("work", move |_: String| {
+        let tx = tx.clone();
+        async move {
+            tx.send("started".to_owned())?;
+            std::future::pending().await
+        }
+    });
+    let dies = tokio::spawn(hang.run(std::future::pending()));
+    let job = Job::new(Uuid::now_v7(), vec![step("work")], String::new());
+    store.enqueue(job.clone()).await.unwrap();
+    recv(&mut rx).await;
+    dies.abort();
+
+    let lives = Runner::new(store.clone(), "lives", &tags(&[]), [])
+        .step("work", |p: String| async move { Ok(p) });
+    tokio::spawn(lives.run(std::future::pending()));
+    let status = wait_until(&store, job.root, |s| s.state.is_over()).await;
+    assert_eq!(status.state, RunState::Finished);
+}
+
+#[tokio::test]
+async fn job_that_keeps_killing_workers_is_dead() {
+    let store = store().await;
+    let job = Job::new(Uuid::now_v7(), vec![step("work")], String::new());
+    // What a worker does right before the step takes it down.
+    for _ in 0..MAX_TRIES {
+        store.count_try(&job).await.unwrap();
+    }
+    let runner = Runner::new(store.clone(), "w", &tags(&[]), [])
+        .step("work", |p: String| async move { Ok(p) });
+    tokio::spawn(runner.run(std::future::pending()));
+    store.enqueue(job.clone()).await.unwrap();
+    let status = wait_until(&store, job.root, |s| s.state.is_over()).await;
+    assert_eq!(status.state, RunState::Dead);
+}
+
+#[tokio::test]
+async fn workers_show_up_and_sign_off() {
+    let store = store().await;
+    let stop = Arc::new(Notify::new());
+    let signal = stop.clone();
+    let runner = Runner::<String>::new(store.clone(), "gpu", &tags(&["gpu:cuda"]), []);
+    let running = tokio::spawn(runner.run(async move { signal.notified().await }));
+
+    let job = Job::new(
+        Uuid::now_v7(),
+        vec![step_needing("ocr", &["gpu:amd"])],
+        String::new(),
+    );
+    store.enqueue(job.clone()).await.unwrap();
+    let live = timeout(Duration::from_secs(5), async {
+        loop {
+            let live = store.live_workers().await.unwrap();
+            if !live.is_empty() {
+                return live;
+            }
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    })
+    .await
+    .unwrap();
+    assert_eq!(live[0].tags, tags(&["gpu:cuda"]));
+    assert!(
+        store
+            .status(job.root)
+            .await
+            .unwrap()
+            .unwrap()
+            .is_stuck(&live)
+    );
+
+    stop.notify_one();
+    timeout(Duration::from_secs(5), running)
+        .await
+        .expect("the worker didn't stop")
+        .unwrap()
+        .unwrap();
+    assert!(store.live_workers().await.unwrap().is_empty());
 }
