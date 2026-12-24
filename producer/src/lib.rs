@@ -6,10 +6,12 @@
 //! ```text
 //! in/             drop files here
 //! work/<root>/    has a run in progress
+//! done/<root>/    finished and released
 //! blobs/          copies being served to workers
 //! ```
 
 mod allow;
+mod release;
 
 use std::{
     collections::{HashMap, HashSet},
@@ -27,12 +29,13 @@ use iroh_blobs::{
         fs::{FsStore, options::Options},
     },
 };
-use kurir_ai_core::{FileTicket, Store};
-use kurir_ai_proto::{Job, Step};
+use kurir_ai_core::{FileTicket, RELEASE_ALPN, Store};
+use kurir_ai_proto::{Job, RunState, Step};
 use tokio::fs;
 use uuid::Uuid;
 
 use allow::Allow;
+use release::{Release, finish};
 
 /// How often the folder is checked.
 const SCAN_EVERY: Duration = Duration::from_secs(1);
@@ -50,7 +53,7 @@ pub struct Producer {
 }
 
 impl Producer {
-    /// Starts serving. Only the nodes in `allowed` may fetch files.
+    /// Starts serving. Only the nodes in `allowed` may fetch and release files.
     pub async fn start(
         store: Store,
         endpoint: Endpoint,
@@ -58,7 +61,7 @@ impl Producer {
         slip: Vec<Step>,
         allowed: impl IntoIterator<Item = EndpointId>,
     ) -> anyhow::Result<Self> {
-        for dir in ["in", "work"] {
+        for dir in ["in", "work", "done"] {
             let dir = folder.join(dir);
             fs::create_dir_all(&dir)
                 .await
@@ -73,13 +76,24 @@ impl Producer {
         let blobs = FsStore::load_with_opts(root.join("blobs.db"), options)
             .await
             .map_err(|e| anyhow::anyhow!("can't open the blob store: {e:#}"))?;
+        // Each run in work/ tags its file again when it's queued below.
+        blobs.tags().delete_all().await?;
         let nodes = Arc::new(allowed.into_iter().collect::<HashSet<_>>());
         let router = Router::builder(endpoint)
             .accept(
                 iroh_blobs::ALPN,
                 Allow {
-                    nodes,
+                    nodes: nodes.clone(),
                     inner: BlobsProtocol::new(&blobs, None),
+                },
+            )
+            .accept(
+                RELEASE_ALPN,
+                Allow {
+                    nodes,
+                    inner: Release {
+                        folder: folder.clone(),
+                    },
                 },
             )
             .spawn();
@@ -115,14 +129,21 @@ impl Producer {
 
     async fn scan(&mut self) -> anyhow::Result<()> {
         self.take_in().await?;
+        let mut active = HashSet::new();
         let mut dirs = fs::read_dir(self.folder.join("work")).await?;
         while let Some(dir) = dirs.next_entry().await? {
             let Some(root) = dir.file_name().to_str().and_then(|n| n.parse().ok()) else {
                 continue;
             };
+            active.insert(root);
             if let Err(e) = self.check_run(root, &dir.path()).await {
                 tracing::warn!(%root, "can't handle this run now: {e:#}");
             }
+        }
+        // Released runs no longer need their copy.
+        for root in self.queued.clone().difference(&active) {
+            self.blobs.tags().delete(root.to_string()).await?;
+            self.queued.remove(root);
         }
         Ok(())
     }
@@ -164,6 +185,11 @@ impl Producer {
         if !self.queued.contains(&root) {
             self.enqueue(root, dir).await?;
             self.queued.insert(root);
+        }
+        let state = self.store.status(root).await?.map(|s| s.state);
+        // Usually released already. This covers slips without that step.
+        if state == Some(RunState::Finished) {
+            finish(&self.folder, root, "done").await?;
         }
         Ok(())
     }

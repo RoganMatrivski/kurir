@@ -7,5 +7,5 @@ mod status;
 mod store;
 
 pub use config::{detect_tags, load_config};
-pub use net::{FileTicket, bind, fetch, load_key};
+pub use net::{FileTicket, RELEASE_ALPN, bind, fetch, load_key, release};
 pub use store::{MAX_TRIES, Store};

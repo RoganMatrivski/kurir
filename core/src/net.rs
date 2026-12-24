@@ -3,7 +3,10 @@ use std::{io::SeekFrom, net::SocketAddr, path::Path, time::Duration};
 use anyhow::{Context, bail};
 use bao_tree::io::BaoContentItem;
 use futures::StreamExt;
-use iroh::{Endpoint, EndpointAddr, SecretKey, endpoint::presets};
+use iroh::{
+    Endpoint, EndpointAddr, SecretKey,
+    endpoint::{Connection, presets},
+};
 use iroh_blobs::{
     Hash,
     get::request::{GetBlobItem, get_blob},
@@ -15,6 +18,10 @@ use tokio::{
     time::timeout,
 };
 use uuid::Uuid;
+
+/// The release protocol: the worker sends the run's 16-byte id, the producer
+/// answers with one byte, 1 for done.
+pub const RELEASE_ALPN: &[u8] = b"kurir-ai/release/0";
 
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(20);
 
@@ -84,14 +91,24 @@ pub async fn bind(
     Ok(endpoint)
 }
 
+async fn connect(
+    endpoint: &Endpoint,
+    ticket: &FileTicket,
+    alpn: &[u8],
+) -> anyhow::Result<Connection> {
+    timeout(
+        CONNECT_TIMEOUT,
+        endpoint.connect(ticket.source.clone(), alpn),
+    )
+    .await
+    .context("the producer didn't answer")?
+    .context("can't reach the producer")
+}
+
 /// Pulls a run's file from its producer into `dest`. Every chunk is checked
 /// against the hash, and `dest` only appears once the whole file is on disk.
 pub async fn fetch(endpoint: &Endpoint, ticket: &FileTicket, dest: &Path) -> anyhow::Result<()> {
-    let connecting = endpoint.connect(ticket.source.clone(), iroh_blobs::ALPN);
-    let conn = timeout(CONNECT_TIMEOUT, connecting)
-        .await
-        .context("the producer didn't answer")?
-        .context("can't reach the producer")?;
+    let conn = connect(endpoint, ticket, iroh_blobs::ALPN).await?;
 
     // Unique, so two workers on the same ticket can't write into each other's file.
     let part = dest.with_extension(format!("part-{}", Uuid::now_v7()));
@@ -120,4 +137,24 @@ pub async fn fetch(endpoint: &Endpoint, ticket: &FileTicket, dest: &Path) -> any
         let _ = fs::remove_file(&part).await;
     }
     result
+}
+
+/// Tells the producer it can let go of the file. Only call this once the
+/// result is safely stored. Fine to repeat.
+pub async fn release(endpoint: &Endpoint, ticket: &FileTicket) -> anyhow::Result<()> {
+    let conn = connect(endpoint, ticket, RELEASE_ALPN).await?;
+    let answer = async {
+        let (mut send, mut recv) = conn.open_bi().await?;
+        send.write_all(ticket.root.as_bytes()).await?;
+        send.finish()?;
+        anyhow::Ok(recv.read_to_end(1).await?)
+    };
+    let answer = timeout(CONNECT_TIMEOUT, answer)
+        .await
+        .context("the producer didn't confirm the release")??;
+    conn.close(0u32.into(), b"done");
+    if answer != [1] {
+        bail!("the producer couldn't release the file");
+    }
+    Ok(())
 }

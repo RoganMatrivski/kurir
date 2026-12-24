@@ -1,13 +1,14 @@
 //! Needs KURIR_AI_TEST_REDIS. See the README. iroh stays on 127.0.0.1.
 
-use std::{path::Path, time::Duration};
+use std::{path::Path, sync::Arc, time::Duration};
 
 use iroh::{Endpoint, EndpointId, SecretKey};
-use kurir_ai_core::{FileTicket, Store, bind, fetch};
+use kurir_ai_core::{FileTicket, Store, bind, fetch, release};
 use kurir_ai_producer::Producer;
 use kurir_ai_proto::{Step, Tags};
 use kurir_ai_runner::Runner;
 use tempfile::TempDir;
+use tokio::sync::Notify;
 use uuid::Uuid;
 
 async fn store() -> Store {
@@ -79,4 +80,81 @@ async fn dropped_file_reaches_the_worker() {
     let bytes: Vec<u8> = (0..3_000_000u32).map(|i| (i * 7 % 251) as u8).collect();
     std::fs::write(dir.path().join("in/photo.bin"), &bytes).unwrap();
     assert!(wait_for_file(&dest).await == bytes, "the bytes differ");
+}
+
+/// The names of the files under `folder/<any run>/`.
+fn files_in(folder: &Path) -> Vec<String> {
+    let runs = std::fs::read_dir(folder).unwrap();
+    runs.flat_map(|run| std::fs::read_dir(run.unwrap().path()).unwrap())
+        .map(|file| file.unwrap().file_name().into_string().unwrap())
+        .collect()
+}
+
+async fn wait_for_name(folder: &Path, name: &str) {
+    for _ in 0..300 {
+        if files_in(folder) == [name] {
+            return;
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    panic!("{name} never reached {}", folder.display());
+}
+
+#[tokio::test]
+async fn file_is_done_only_after_release() {
+    let (store, dir) = (store().await, TempDir::new().unwrap());
+    let worker = endpoint().await;
+    start_producer(&store, dir.path(), &["hold", "release"], worker.id()).await;
+    let (reached, go) = (Arc::new(Notify::new()), Arc::new(Notify::new()));
+    let (step_reached, step_go) = (reached.clone(), go.clone());
+    let runner = Runner::new(store, "w", &Tags::default(), [])
+        .step("hold", move |t: FileTicket| {
+            let (reached, go) = (step_reached.clone(), step_go.clone());
+            async move {
+                reached.notify_one();
+                go.notified().await;
+                Ok(t)
+            }
+        })
+        .step("release", move |t| {
+            let worker = worker.clone();
+            async move {
+                release(&worker, &t).await?;
+                // Saying it twice is fine.
+                release(&worker, &t).await?;
+                Ok(t)
+            }
+        });
+    tokio::spawn(runner.run(std::future::pending()));
+
+    std::fs::write(dir.path().join("in/a.txt"), "a").unwrap();
+    reached.notified().await;
+    assert_eq!(files_in(&dir.path().join("work")), ["a.txt"]);
+    assert!(files_in(&dir.path().join("done")).is_empty());
+    go.notify_one();
+    wait_for_name(&dir.path().join("done"), "a.txt").await;
+}
+
+#[tokio::test]
+async fn unknown_nodes_are_refused() {
+    let (store, dir) = (store().await, TempDir::new().unwrap());
+    let (known, stranger) = (endpoint().await, endpoint().await);
+    start_producer(&store, dir.path(), &["grab"], known.id()).await;
+    let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
+    let dest = dir.path().join("stolen");
+    let runner =
+        Runner::new(store, "w", &Tags::default(), []).step("grab", move |t: FileTicket| {
+            let (stranger, dest, tx) = (stranger.clone(), dest.clone(), tx.clone());
+            async move {
+                let fetched = fetch(&stranger, &t, &dest).await.is_ok();
+                let released = release(&stranger, &t).await.is_ok();
+                tx.send((fetched, released, dest.exists()))?;
+                Ok(t)
+            }
+        });
+    tokio::spawn(runner.run(std::future::pending()));
+
+    std::fs::write(dir.path().join("in/secret.txt"), "secret").unwrap();
+    let result = tokio::time::timeout(Duration::from_secs(20), rx.recv()).await;
+    assert_eq!(result.unwrap(), Some((false, false, false)));
 }
