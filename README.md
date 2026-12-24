@@ -60,8 +60,8 @@ iroh-docs document that every node keeps a copy of. Passwords stay out of it.
 2. Run `KURIR_AI2_MANAGER=<url> kurir-ai2 notebook` there. It prints a ticket.
 3. Put the ticket under `notebook` in the manager's `global` settings.
 
-Nodes only watch the notebook for now, and log whether it matches what the
-manager told them.
+From then on the notebook says who may connect. Remove a node from the manager,
+and within seconds the others hang up on it and refuse it, without a restart.
 
 ### The dashboard
 
@@ -93,8 +93,9 @@ their key.
 
 - A step whose worker dies after its effect, but before it returns, runs again.
   Steps must be safe to repeat.
-- A node reads its config once, at start. Removing a node from the manager
-  locks it out of the others only after they restart.
+- A node reads its config once, at start. Only the list of nodes is live.
+- A removed node still knows the Redis password, and keeps taking jobs it can no
+  longer get the files for. Stop it, or change the password.
 - `storage` is a folder all workers share, like a network drive. There's no S3.
 - A file still being copied into `in/` is taken once it stops changing for a
   second. For slow copies, write elsewhere and rename it in.

@@ -15,7 +15,7 @@ mod workers;
 pub use config::{detect_tags, load_config};
 pub use manager::registry_from_manager;
 pub use net::{FileTicket, Net, fetch, load_key};
-pub use node::{Node, config, data_path, key_path, peers};
+pub use node::{Node, config, data_path, key_path};
 pub use notebook::Notebook;
 pub use release::{Call, CallMessage, release};
 pub use store::{MAX_TRIES, Store};

@@ -1,7 +1,11 @@
 //! The notebook: the registry in an iroh-docs document, with a copy on every
 //! node. One machine can write it, everyone else only reads.
 
-use std::{collections::BTreeSet, sync::Arc, time::Duration};
+use std::{
+    collections::{BTreeSet, HashSet},
+    sync::Arc,
+    time::Duration,
+};
 
 use anyhow::{Context, bail};
 use futures::{Stream, StreamExt};
@@ -23,7 +27,7 @@ use tokio::{
     time::{interval, timeout},
 };
 
-use crate::{Net, net::CONNECT_TIMEOUT};
+use crate::{Net, gate::Gate, net::CONNECT_TIMEOUT};
 
 /// All of it in one entry, so a change arrives complete or not at all.
 const KEY: &[u8] = b"registry";
@@ -31,7 +35,8 @@ const KEY: &[u8] = b"registry";
 /// iroh-docs doesn't try again when a peer was away, so we do.
 const SYNC_EVERY: Duration = Duration::from_secs(if cfg!(test) { 1 } else { 30 });
 
-/// This node's copy, kept up to date in the background.
+/// This node's copy, kept up to date in the background. It also decides who may
+/// connect: the nodes in the registry, and nobody else.
 #[derive(Debug, Clone)]
 pub struct Notebook {
     copy: Arc<Copy>,
@@ -46,6 +51,7 @@ struct Copy {
     downloader: Downloader,
     /// Where to look for news.
     seeds: Vec<EndpointAddr>,
+    gate: Gate,
     registry: watch::Sender<Option<Registry>>,
 }
 
@@ -80,8 +86,12 @@ impl Notebook {
             blobs: net.blobs.clone(),
             downloader: net.blobs.downloader(&net.endpoint),
             seeds,
+            gate: net.gate.clone(),
             registry: watch::Sender::new(None),
         });
+        // Until the first copy arrives, only talk to those who can bring it.
+        copy.gate
+            .set(copy.seeds.iter().map(|seed| seed.id).collect());
         copy.reload().await?;
         let background = copy.clone();
         tokio::spawn(async move {
@@ -102,8 +112,8 @@ impl Notebook {
 
     /// Writes a new registry for everyone. Says if it was any different.
     pub async fn publish(&self, registry: &Registry) -> anyhow::Result<bool> {
-        let me = self.copy.me.to_string();
-        if !registry.nodes.contains_key(&me) {
+        let me = self.copy.me;
+        if !ids(registry)?.contains(&me) {
             bail!(
                 "this machine isn't under `nodes`, so the others would shut it out. Its id: {me}"
             );
@@ -129,6 +139,12 @@ impl Notebook {
     }
 }
 
+fn ids(registry: &Registry) -> anyhow::Result<HashSet<EndpointId>> {
+    let ids = registry.nodes.keys();
+    ids.map(|id| id.parse().with_context(|| format!("bad node id {id:?}")))
+        .collect()
+}
+
 impl Copy {
     /// The content of the newest entry.
     async fn newest(&self) -> anyhow::Result<Option<Hash>> {
@@ -147,10 +163,14 @@ impl Copy {
         }
         let json = self.blobs.get_bytes(hash).await?;
         let new = serde_json::from_slice(&json).context("this version can't read the notebook")?;
+        let nodes = ids(&new)?;
         self.registry.send_if_modified(|registry| {
-            let changed = registry.as_ref() != Some(&new);
+            if registry.as_ref() == Some(&new) {
+                return false;
+            }
+            self.gate.set(nodes);
             *registry = Some(new);
-            changed
+            true
         });
         Ok(())
     }
@@ -207,7 +227,8 @@ impl Copy {
 mod tests {
     use std::{net::SocketAddr, path::PathBuf};
 
-    use iroh::SecretKey;
+    use iroh::{SecretKey, endpoint::Connection};
+    use iroh_blobs::get::request::{GetBlobItem, get_blob};
     use kurir_ai2_proto::NodeEntry;
     use tempfile::TempDir;
     use tokio::runtime::Runtime;
@@ -334,6 +355,59 @@ mod tests {
         let mut leaky = registry(&all, "x");
         leaky.global.insert("redis_url".into(), "secret".into());
         assert!(admin.notebook.publish(&leaky).await.is_err());
+        for machine in [admin, a, b] {
+            machine.off().await;
+        }
+    }
+
+    /// Opens a connection, and makes sure the other side wants it too.
+    async fn connect(from: &Running, to: &Running) -> anyhow::Result<Connection> {
+        let conn = from
+            .net
+            .endpoint
+            .connect(to.net.endpoint.addr(), iroh_blobs::ALPN);
+        let conn = timeout(CONNECT_TIMEOUT, conn).await??;
+        // Any answer will do. Nobody has this file.
+        let mut answer = get_blob(conn.clone(), Hash::EMPTY);
+        while let Some(item) = answer.next().await {
+            if let GetBlobItem::Error(e) = item {
+                return Err(e.into());
+            }
+        }
+        Ok(conn)
+    }
+
+    #[tokio::test]
+    async fn the_notebook_decides_who_may_connect() {
+        let dir = TempDir::new().unwrap();
+        let mut all: [_; 3] = machines(&dir);
+        // Nothing but the notebook introduces them.
+        all.iter_mut().for_each(|m| m.peers.clear());
+        let admin = all[0].on(None).await;
+        let ticket = admin.notebook.ticket().await.unwrap();
+        let (a, b) = (
+            all[1].on(Some(&ticket)).await,
+            all[2].on(Some(&ticket)).await,
+        );
+        assert!(connect(&a, &b).await.is_err());
+
+        let everyone = registry(&all, "x");
+        let without_b = registry(&all[..2], "x");
+        for _ in 0..2 {
+            // The admin doesn't know the others yet, so they call in.
+            admin.notebook.publish(&everyone).await.unwrap();
+            a.wait_for(&everyone).await;
+            b.wait_for(&everyone).await;
+            let conn = connect(&b, &a).await.unwrap();
+            assert!(conn.close_reason().is_none());
+
+            admin.notebook.publish(&without_b).await.unwrap();
+            let why = timeout(CONNECT_TIMEOUT, conn.closed()).await.unwrap();
+            assert!(why.to_string().contains("unknown node"), "{why}");
+            a.wait_for(&without_b).await;
+            assert!(connect(&b, &a).await.is_err());
+            assert!(connect(&a, &b).await.is_err());
+        }
         for machine in [admin, a, b] {
             machine.off().await;
         }

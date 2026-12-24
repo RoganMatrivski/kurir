@@ -2,8 +2,7 @@ use std::time::Duration;
 
 use anyhow::{Context, bail};
 use kurir_ai2_core::{
-    Net, Notebook, Store, config, data_path, detect_tags, key_path, load_key, peers,
-    registry_from_manager,
+    Net, Notebook, Store, config, data_path, detect_tags, key_path, load_key, registry_from_manager,
 };
 
 const HELP: &str = "\
@@ -61,9 +60,8 @@ async fn notebook() -> anyhow::Result<()> {
     let key = load_key(&key_path()).await?;
     let config = config().await?;
     let addr = config.listen.parse().context("bad `listen` address")?;
-    let peers = peers(&config)?;
     let (net, _calls) =
-        Net::start(key.clone(), addr, config.public_relays, &data_path(), peers).await?;
+        Net::start(key.clone(), addr, config.public_relays, &data_path(), []).await?;
     let notebook = Notebook::own(&net).await?;
     println!("Nodes join with this ticket:\n{}", notebook.ticket().await?);
     let mut ticks = tokio::time::interval(Duration::from_secs(5));

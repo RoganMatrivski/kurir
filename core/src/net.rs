@@ -80,11 +80,12 @@ pub struct Net {
     pub endpoint: Endpoint,
     pub blobs: FsStore,
     pub(crate) docs: Docs,
+    pub(crate) gate: Gate,
     router: Router,
 }
 
 impl Net {
-    /// Starts serving, but only to `peers`. `data` is where this node keeps
+    /// Starts serving, but only to `peers`. A notebook takes over that list. `data` is where this node keeps
     /// what it needs after a restart. The receiver gets what peers ask.
     pub async fn start(
         key: SecretKey,
@@ -93,7 +94,9 @@ impl Net {
         data: &Path,
         peers: impl IntoIterator<Item = EndpointId>,
     ) -> anyhow::Result<(Self, mpsc::Receiver<CallMessage>)> {
-        let endpoint = bind(key, addr, public_relays, Gate::new(peers)).await?;
+        let gate = Gate::default();
+        gate.set(peers.into_iter().collect());
+        let endpoint = bind(key, addr, public_relays, gate.clone()).await?;
         let root = std::path::absolute(data.join("blobs"))?;
         let mut options = Options::new(&root);
         // Keeps the notebook's content for as long as the notebook refers to it.
@@ -122,6 +125,7 @@ impl Net {
             endpoint,
             blobs,
             docs,
+            gate,
             router,
         };
         Ok((net, incoming))

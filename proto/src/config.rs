@@ -29,6 +29,7 @@ pub struct NodeConfig {
     #[serde(default)]
     pub public_relays: bool,
     /// Ids of the nodes this one talks to. Both sides must list each other.
+    /// Not used with a `notebook`, which has its own list.
     #[serde(default)]
     pub peers: Vec<String>,
     /// Ticket of the notebook, printed by `kurir-ai2 notebook`.
