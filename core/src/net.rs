@@ -12,6 +12,8 @@ use iroh_blobs::{
         fs::{FsStore, options::Options},
     },
 };
+use iroh_docs::{engine::ProtectCallbackHandler, protocol::Docs};
+use iroh_gossip::net::Gossip;
 use irpc_iroh::IrohProtocol;
 use serde::{Deserialize, Serialize};
 use tokio::{
@@ -77,6 +79,7 @@ pub(crate) async fn create_private(path: &Path, bytes: &[u8]) -> std::io::Result
 pub struct Net {
     pub endpoint: Endpoint,
     pub blobs: FsStore,
+    pub(crate) docs: Docs,
     router: Router,
 }
 
@@ -93,30 +96,40 @@ impl Net {
         let endpoint = bind(key, addr, public_relays, Gate::new(peers)).await?;
         let root = std::path::absolute(data.join("blobs"))?;
         let mut options = Options::new(&root);
+        // Keeps the notebook's content for as long as the notebook refers to it.
+        let (protect, add_protected) = ProtectCallbackHandler::new();
         options.gc = Some(GcConfig {
             interval: Duration::from_secs(300),
-            add_protected: None,
+            add_protected: Some(add_protected),
         });
         let blobs = FsStore::load_with_opts(root.join("blobs.db"), options)
             .await
             .map_err(|e| anyhow!("can't open the store in {}: {e:#}", root.display()))?;
+        let gossip = Gossip::builder().spawn(endpoint.clone());
+        let docs = Docs::persistent(data.to_owned())
+            .protect_handler(protect)
+            .spawn(endpoint.clone(), (*blobs).clone(), gossip.clone())
+            .await
+            .with_context(|| format!("can't open the notebooks in {}", data.display()))?;
         let (calls, incoming) = mpsc::channel(16);
         let router = Router::builder(endpoint.clone())
             .accept(iroh_blobs::ALPN, BlobsProtocol::new(&blobs, None))
+            .accept(iroh_gossip::ALPN, gossip)
+            .accept(iroh_docs::ALPN, docs.clone())
             .accept(CALL_ALPN, IrohProtocol::<Call>::with_sender(calls))
             .spawn();
         let net = Self {
             endpoint,
             blobs,
+            docs,
             router,
         };
         Ok((net, incoming))
     }
 
+    /// Closes everything, the file store included.
     pub async fn shutdown(self) -> anyhow::Result<()> {
-        self.router.shutdown().await?;
-        self.blobs.shutdown().await?;
-        Ok(())
+        Ok(self.router.shutdown().await?)
     }
 }
 

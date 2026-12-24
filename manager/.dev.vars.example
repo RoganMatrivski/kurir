@@ -1,3 +1,3 @@
 # Copy to .dev.vars. One line of JSON, see ManagerConfig in proto/src/manager.rs.
 # The keys under "nodes" come from `kurir-ai2 id`.
-KURIR_AI2_MANAGER_CONFIG='{"global":{"redis_url":"redis://127.0.0.1:6379","slips":{"echo":[{"name":"fetch"},{"name":"upper"},{"name":"release"}]}},"roles":{"producer":{"folder":"./kurir-files","listen":"0.0.0.0:4433"},"worker":{"storage":"./kurir-results"}},"nodes":{"NODE_ID":{"name":"my-pc","role":"producer"}},"status_redis_url":"redis://viewer:PASSWORD@127.0.0.1:6379"}'
+KURIR_AI2_MANAGER_CONFIG='{"registry":{"global":{"redis_url":"redis://127.0.0.1:6379","slips":{"echo":[{"name":"fetch"},{"name":"upper"},{"name":"release"}]}},"roles":{"producer":{"folder":"./kurir-files","listen":"0.0.0.0:4433"},"worker":{"storage":"./kurir-results"}},"nodes":{"NODE_ID":{"name":"my-pc","role":"producer"},"ADMIN_ID":{"name":"admin-pc","role":"admin","config":{"listen":"0.0.0.0:4434"}}}},"status_redis_url":"redis://viewer:PASSWORD@127.0.0.1:6379"}'

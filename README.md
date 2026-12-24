@@ -15,10 +15,10 @@ without reading ahead.
 | Folder | What it is |
 |---|---|
 | `proto/` | Jobs, tags, status, config, request signing. No I/O, also builds to wasm |
-| `core/` | Everything that touches Redis, iroh or the manager |
+| `core/` | Everything that touches Redis, iroh, the notebook or the manager |
 | `runner/` | The worker loop |
 | `producer/` | Watches a folder, serves its files, moves them when their run ends |
-| `cli/` | `kurir-ai2 id`, `tags` and `status` |
+| `cli/` | `kurir-ai2 id`, `tags`, `status` and `notebook` |
 | `manager/` | Config server and dashboard for Cloudflare Workers |
 | `examples/echo/` | The smallest complete app |
 
@@ -50,6 +50,21 @@ To run the manager on your machine, copy `manager/.dev.vars.example` to
 `manager/.dev.vars`, fill it in, then `npm install` and `npm run dev` in
 `manager/`. It needs `worker-build` 0.8 (`cargo install worker-build@0.8.7`).
 
+### The notebook
+
+One machine, the admin, copies the manager's list of nodes into a notebook: an
+iroh-docs document that every node keeps a copy of. Passwords stay out of it.
+
+1. Give the admin machine the role `admin` in the manager, and a fixed `listen`
+   port.
+2. Run `KURIR_AI2_MANAGER=<url> kurir-ai2 notebook` there. It prints a ticket.
+3. Put the ticket under `notebook` in the manager's `global` settings.
+
+Nodes only watch the notebook for now, and log whether it matches what the
+manager told them.
+
+### The dashboard
+
 Give the dashboard a Redis login that can only read what it shows:
 
 ```
@@ -57,7 +72,8 @@ ACL SETUSER viewer on >PASSWORD ~kurir-ai2:status:* ~kurir-ai2:runs ~kurir-ai2:w
 ```
 
 **The dashboard has no login.** Before deploying it, put `/` behind Cloudflare
-Access. Leave `/config` out of that: nodes prove themselves with their key.
+Access. Leave `/config` and `/registry` out of that: nodes prove themselves with
+their key.
 
 ## Things the docs left open, or that surprised us
 

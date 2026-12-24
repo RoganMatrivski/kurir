@@ -31,6 +31,9 @@ pub struct NodeConfig {
     /// Ids of the nodes this one talks to. Both sides must list each other.
     #[serde(default)]
     pub peers: Vec<String>,
+    /// Ticket of the notebook, printed by `kurir-ai2 notebook`.
+    #[serde(default)]
+    pub notebook: Option<String>,
     /// Producers: the folder to watch.
     #[serde(default)]
     pub folder: Option<String>,

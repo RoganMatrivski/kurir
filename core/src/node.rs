@@ -1,4 +1,4 @@
-use std::path::PathBuf;
+use std::{collections::BTreeSet, path::PathBuf};
 
 use anyhow::Context;
 use iroh::EndpointId;
@@ -6,7 +6,8 @@ use kurir_ai2_proto::{NodeConfig, Tags};
 use tokio::sync::mpsc;
 
 use crate::{
-    CallMessage, Net, Store, detect_tags, load_config, load_key, manager::config_from_manager,
+    CallMessage, Net, Notebook, Store, detect_tags, load_config, load_key,
+    manager::config_from_manager,
 };
 
 /// A started node: its config, plus everything that comes from it.
@@ -34,9 +35,17 @@ impl Node {
         let key = load_key(&key_path()).await?;
         let config = config().await?;
         let addr = config.listen.parse().context("bad `listen` address")?;
-        let data = env_path("KURIR_AI2_DATA", "kurir-ai2-data");
         let peers = peers(&config)?;
-        let (net, calls) = Net::start(key, addr, config.public_relays, &data, peers).await?;
+        let (net, calls) =
+            Net::start(key, addr, config.public_relays, &data_path(), peers.clone()).await?;
+        if let Some(ticket) = &config.notebook {
+            let notebook = Notebook::join(&net, ticket).await?;
+            tracing::info!(
+                "others can join through this node: {}",
+                notebook.ticket().await?
+            );
+            tokio::spawn(compare(notebook, net.endpoint.id(), peers));
+        }
         let store = Store::connect(&config.redis_url, &config.prefix).await?;
         Ok(Self {
             name: config.name.clone(),
@@ -49,11 +58,34 @@ impl Node {
     }
 }
 
-fn peers(config: &NodeConfig) -> anyhow::Result<Vec<EndpointId>> {
+/// Only watches for now: does the notebook say the same as the manager did?
+async fn compare(notebook: Notebook, me: EndpointId, mut peers: Vec<EndpointId>) {
+    peers.push(me);
+    let from_manager: BTreeSet<_> = peers.iter().map(EndpointId::to_string).collect();
+    let mut registry = notebook.registry();
+    while registry.changed().await.is_ok() {
+        let Some(registry) = registry.borrow_and_update().clone() else {
+            continue;
+        };
+        let from_notebook: BTreeSet<_> = registry.nodes.into_keys().collect();
+        if from_notebook == from_manager {
+            tracing::info!("the notebook matches the manager");
+        } else {
+            tracing::warn!("the notebook lists {from_notebook:?}, the manager {from_manager:?}");
+        }
+    }
+}
+
+/// The nodes in `config.peers`.
+pub fn peers(config: &NodeConfig) -> anyhow::Result<Vec<EndpointId>> {
     let peers = config.peers.iter();
     peers
         .map(|p| p.parse().with_context(|| format!("bad peer id {p:?}")))
         .collect()
+}
+
+pub fn data_path() -> PathBuf {
+    env_path("KURIR_AI2_DATA", "kurir-ai2-data")
 }
 
 pub fn key_path() -> PathBuf {

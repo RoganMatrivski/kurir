@@ -1,23 +1,23 @@
 use std::{io::ErrorKind, path::Path, time::Duration};
 
-use anyhow::{Context, bail};
+use anyhow::{Context, anyhow, bail};
 use iroh::SecretKey;
 use kurir_ai2_proto::{
-    NodeConfig,
-    manager::{ID_HEADER, SIGNATURE_HEADER, TIME_HEADER, signing_string},
+    NodeConfig, Registry,
+    manager::{
+        CONFIG_PATH, ID_HEADER, REGISTRY_PATH, SIGNATURE_HEADER, TIME_HEADER, signing_string,
+    },
 };
 use reqwest::{StatusCode, Url};
 use tokio::fs;
 
 use crate::{net::create_private, status::unix_now};
 
-/// Asks the manager for this node's config, proving who we are with our key.
-/// If the manager is down, its last answer is used, from the file `saved`.
-pub async fn config_from_manager(
-    url: &str,
-    key: &SecretKey,
-    saved: &Path,
-) -> anyhow::Result<NodeConfig> {
+type Answer = Result<(StatusCode, Vec<u8>), reqwest::Error>;
+
+/// Asks the manager something, proving who we are with our key. The inner
+/// error means the manager is down.
+async fn ask(url: &str, path: &str, key: &SecretKey) -> anyhow::Result<Answer> {
     let url: Url = url.parse().context("bad manager URL")?;
     let host = url.host_str().context("the manager URL has no host")?;
     // The answer holds passwords, so it may not cross a network in the open.
@@ -30,7 +30,7 @@ pub async fn config_from_manager(
         None => host.to_owned(),
     };
     let time = unix_now()?;
-    let signature = key.sign(signing_string(&host, time).as_bytes());
+    let signature = key.sign(signing_string(&host, path, time).as_bytes());
 
     // reqwest needs a process-wide TLS provider. Fails if there already is one, which is fine.
     let provider = iroh::tls::default_provider();
@@ -40,7 +40,7 @@ pub async fn config_from_manager(
         // A redirect would send the signed headers somewhere else.
         .redirect(reqwest::redirect::Policy::none())
         .build()?
-        .get(url.join("/config")?)
+        .get(url.join(path)?)
         .header(ID_HEADER, key.public().to_string())
         .header(TIME_HEADER, time)
         .header(SIGNATURE_HEADER, hex::encode(signature.to_bytes()));
@@ -50,9 +50,36 @@ pub async fn config_from_manager(
         if status.is_server_error() {
             response.error_for_status_ref()?;
         }
-        Ok::<_, reqwest::Error>((status, response.bytes().await?))
+        Ok((status, response.bytes().await?.into()))
     };
-    let body = match answer.await {
+    Ok(answer.await)
+}
+
+fn refused(key: &SecretKey, role: &str) -> anyhow::Error {
+    let id = key.public();
+    anyhow!("the manager refused this node. Is {id} in its list{role}, and is the clock right?")
+}
+
+/// Gets the registry, without its secrets. Only for the admin machine.
+pub async fn registry_from_manager(url: &str, key: &SecretKey) -> anyhow::Result<Registry> {
+    match ask(url, REGISTRY_PATH, key).await? {
+        Ok((StatusCode::OK, body)) => {
+            serde_json::from_slice(&body).context("the manager sent a list this version can't read")
+        }
+        Ok((StatusCode::UNAUTHORIZED, _)) => Err(refused(key, " as an `admin`")),
+        Ok((status, _)) => bail!("the manager answered {status}. Is the URL right?"),
+        Err(down) => Err(down).context("can't reach the manager"),
+    }
+}
+
+/// Asks the manager for this node's config.
+/// If the manager is down, its last answer is used, from the file `saved`.
+pub async fn config_from_manager(
+    url: &str,
+    key: &SecretKey,
+    saved: &Path,
+) -> anyhow::Result<NodeConfig> {
+    let body = match ask(url, CONFIG_PATH, key).await? {
         Ok((StatusCode::OK, body)) => body,
         Ok((StatusCode::UNAUTHORIZED, _)) => {
             // Or a removed node could still start when the manager is down.
@@ -62,10 +89,7 @@ pub async fn config_from_manager(
                 }
                 _ => {}
             }
-            bail!(
-                "the manager refused this node. Is {} in its list, and is the clock right?",
-                key.public()
-            );
+            return Err(refused(key, ""));
         }
         Ok((status, _)) => bail!("the manager answered {status}. Is the URL right?"),
         Err(down) => {

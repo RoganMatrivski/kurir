@@ -444,6 +444,7 @@ version = "0.1.0"
 dependencies = [
  "axum",
  "kurir-ai2-proto",
+ "serde",
  "serde_json",
  "tokio",
  "tower-service",

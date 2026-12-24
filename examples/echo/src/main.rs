@@ -10,10 +10,14 @@ use kurir_ai2_core::{FileTicket, Node, fetch, release};
 use kurir_ai2_producer::Producer;
 use kurir_ai2_runner::{Runner, StepError};
 use tokio::{fs, io::AsyncWriteExt};
+use tracing_subscriber::{Layer, filter::Targets, prelude::*};
 
 #[tokio::main]
 async fn main() -> anyhow::Result<()> {
-    tracing_subscriber::fmt().init();
+    // iroh-docs syncs every 30 seconds and reports each time.
+    let levels: Targets = "info,iroh_docs=error,iroh_util=warn".parse()?;
+    let log = tracing_subscriber::fmt::layer().with_filter(levels);
+    tracing_subscriber::registry().with(log).init();
     match std::env::args().nth(1).as_deref() {
         Some("producer") => producer(Node::start().await?).await,
         Some("worker") => worker(Node::start().await?).await,
